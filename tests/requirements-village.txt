@@ -1,0 +1,6 @@
+# Koy test ortami (urun calisma zamani degil): tests/*.py bunlari ice aktarir. Kilit dosyasi depoda yoktu.
+# pytest: tum testler; jsonschema + pyyaml: manifest/kanal/urun kaydi sema testleri; pynacl: tests/test_airgap_package.py (kosulsuz ice aktarir).
+pytest>=8.0
+jsonschema>=4.0
+pyyaml>=6.0
+pynacl>=1.5
