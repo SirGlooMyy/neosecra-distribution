@@ -1,0 +1,212 @@
+# Dağıtım (neosecra-distribution) — köy test kataloğu TASLAĞI (2026-10-10). Hedef yer: ürün deposunun kökü.
+# Kural: docs/specs/test-katalogu.md (3 ve 3.1). Tanım burada; kapı üyeliği village.toml'da.
+#
+# DURUM: Hiçbir komut bu turda KOŞULMADI. Sayılar `tests/test_*.py` içindeki `def test_` satırlarından
+# sayıldı (HEAD 410f897): 26 dosya, 287 test işlevi (+ 1 kabuk testi). `parametrize` yüzünden toplanan
+# test sayısı daha yüksektir; ölçülmedi. Süreler ÖLÇÜM DEĞİL, zaman aşımı tavanıdır.
+# Eşleme, test dosyalarındaki ROOT / "..." yollarından ve geçen betik adlarından çıkarıldı.
+# "EMİN DEĞİL" ile işaretli yerler ilk görevde (ilk-gorevler.md 1) doğrulanır.
+#
+# Koşu dizini: depo kökü. `pytest.ini` / `conftest.py` yok; testler `from fixtures.publisher import ...`
+# ve `from test_deploy_live import ...` biçiminde içe aktarır (pytest'in tests/ dizinini sys.path'e
+# eklemesine dayanır). Bu yüzden komutlar dosya yollarını `tests/...` olarak verir.
+#
+# Önkoşul (sandbox_network = false): bash, git, tar, coreutils (sha256sum), python3 + pytest, jsonschema,
+# pyyaml, pynacl. `.github/workflows/prerelease-gate.yml` yalnız `pytest jsonschema pyyaml` kurar;
+# `pynacl` orada YOK ama tests/test_airgap_package.py onu koşulsuz içe aktarır (EMİN DEĞİL: CI'da bu
+# dosya toplama hatası veriyor olabilir; ilk görev bakar).
+# minisign / ssh / rsync / cosign / docker GEREKMEZ: tests/fixtures/publisher.py taklitleri PATH'e koyar.
+# Hiçbir girdi gerçek imza anahtarı, yayın sunucusu ya da ağ kullanmaz; kullanan girdi kataloğa yazılmaz.
+#
+# Seçim özeti: 3 `her_zaman` kapısı her görevde; 13 `tetik`li girdi yalnız kaynağı ya da kendi test
+# dosyası değişince. Haftalık tam paket ayrı girdi DEĞİLDİR: `village test kos --tam --proje dagitim`
+# (`checks` listesinin tamamı = 287 işlev + kabuk testi). Dosya sonundaki notlara bakın.
+
+# =====================================================================================
+# 1) SÖZLEŞME KAPILARI — her_zaman
+# =====================================================================================
+
+# AGENTS.md "Verification": kabuk değişikliğinde `bash -n <file>`. Liste git'ten gelir; izin listesi
+# dışında kalan (çalışma ağacında olmayan) betikler `[ -f ]` ile atlanır.
+[testler.kapi-kabuk-sozdizim]
+komut = "git ls-files -z -- '*.sh' | while IFS= read -r -d '' f; do [ -f \"$f\" ] || continue; bash -n \"$f\" || exit 1; done"
+tur = "lint"
+aciklama = "Çalışma ağacındaki her izlenen .sh dosyası bash -n sözdizim denetiminden geçer"
+kapsam = []
+her_zaman = true
+zaman = 120
+
+# İmza doğrulama sözleşmesi, TAKLİT anahtarlarla. test_trust_002: verify_mapping / verify_platform_manifest /
+# verify_rollback_auth; test_artifact_verifier: artifact-verifier.sh (cosign yokken fail-closed, karar matrisi).
+[testler.kapi-imza-sozlesmesi]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_trust_002.py tests/test_artifact_verifier.py -q -p no:cacheprovider"
+tur = "guvenlik"
+aciklama = "İmza/güven doğrulama sözleşmesi (21 test): doğrulayıcılar taklit anahtar ve taklit cosign ile fail-closed davranır"
+kapsam = ["tests/test_trust_002.py", "tests/test_artifact_verifier.py"]
+her_zaman = true
+zaman = 300
+
+# Yayın manifesti / kanal / ürün kaydı biçimi (jsonschema). test_product_registry bin/validate-channels.sh'i
+# taklit minisign ile koşturur.
+[testler.kapi-manifest-bicimi]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_platform_release_contract.py tests/test_compatibility_matrix.py tests/test_product_registry.py -q -p no:cacheprovider"
+tur = "duman"
+aciklama = "Yayın manifesti, uyumluluk matrisi ve ürün kaydı şema sözleşmesi (28 test)"
+kapsam = ["tests/test_platform_release_contract.py", "tests/test_compatibility_matrix.py", "tests/test_product_registry.py"]
+her_zaman = true
+zaman = 300
+
+# =====================================================================================
+# 2) YAYIN TARAFI (update-server) — tetikle seçilir
+# =====================================================================================
+
+[testler.yayin-aktivasyon]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_publish_activation.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "publish.sh aktivasyon akışı (37 test): imzalı çift, kilit, kanal etkinleştirme; taklit minisign/ssh/rsync"
+kapsam = ["tests/test_publish_activation.py"]
+tetik = ["update-server/publish.sh", "update-server/lib/**", "update-server/soc-bundle-lock.py", "update-server/bootstrap-hotspot.sh", "bootstrap.sh", "bin/validate-channels.sh", "ci/**", "products/**", "schemas/**", "deployment/v1/lib/manifest.sh", "deployment/v1/upgrade/upgrade.sh", "deployment/v1/agent/artifact-verifier.sh", "tests/fixtures/**"]
+zaman = 900
+
+[testler.yayin-sertlestirme]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_publish_hardening.py -q -p no:cacheprovider"
+tur = "guvenlik"
+aciklama = "publish.sh sertleştirme (12 test): güven politikası eşleşmesi, göç sözleşmesi adımı, güvenli açma"
+kapsam = ["tests/test_publish_hardening.py"]
+tetik = ["update-server/publish.sh", "update-server/lib/**", "update-server/bootstrap-hotspot.sh", "ci/prerelease-gate-hotspot.sh", "products/**", "deployment/v1/upgrade/secure_extract.py", "tests/fixtures/**"]
+zaman = 900
+
+# test_publish_* dosyalarından biri `from test_soc_publish_contract import _lock, _write_bundle, _write_package`
+# kullanıyor; bu dosya değişirse yayin-aktivasyon / yayin-sertlestirme de koşmalı (tetiklerine eklenmedi:
+# EMİN DEĞİL, hangi dosyanın içe aktardığı ilk görevde yazılır).
+[testler.yayin-soc-sozlesme]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_soc_publish_contract.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "SOC yayın sözleşmesi (3 test): paket + bundle + soc-beta kanal çıktısı"
+kapsam = ["tests/test_soc_publish_contract.py"]
+tetik = ["update-server/publish.sh", "update-server/lib/**", "update-server/soc-bundle-lock.py", "ci/prerelease-gate-soc.sh", "products/soc.json", "channels/soc-*.json"]
+zaman = 600
+
+# =====================================================================================
+# 3) CANLI DAĞITIM BETİĞİ (scripts/deploy-live.sh) — yalnız taklit ssh/rsync ve çıplak git deposu
+# =====================================================================================
+
+# test_deploy_live_real, test_deploy_live'dan içe aktarır: tek girdi.
+[testler.canli-dagitim]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_deploy_live.py tests/test_deploy_live_real.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "deploy-live.sh (38 test): izin listesi, sabit ret kalıpları, kuru koşu, geri alma; uzak uç taklit"
+kapsam = ["tests/test_deploy_live.py", "tests/test_deploy_live_real.py"]
+tetik = ["scripts/deploy-live.sh", "scripts/deploy-live.allowlist", "scripts/deploy-live.lisans.allowlist", "tests/fixtures/ssh", "tests/fixtures/rsync"]
+zaman = 1200
+
+# =====================================================================================
+# 4) MÜŞTERİ TARAFI (deployment/, bootstrap) — tetikle seçilir
+# =====================================================================================
+
+# Linux'ta 2 test daha açılır (POSIX mod bitleri; Windows'ta skipif).
+[testler.yedek-geri]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_backup_scripts.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "Yedek ve geri yükleme betikleri (31 test)"
+kapsam = ["tests/test_backup_scripts.py"]
+tetik = ["scripts/backup.sh", "scripts/restore.sh", "deployment/backup/**", "deployment/v1/backup/**", "deployment/v1/lib/**"]
+zaman = 900
+
+[testler.onyukleme-guvenlik]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_bootstrap_security.py -q -p no:cacheprovider"
+tur = "guvenlik"
+aciklama = "bootstrap güvenliği (16 test): sabit açık anahtarlar, Caddy ve köken sertifikası, kurulum belgesi tutarlılığı"
+kapsam = ["tests/test_bootstrap_security.py"]
+tetik = ["bootstrap.sh", "update-server/bootstrap-hotspot.sh", "deployment/v1/agent/install-hotspot-agent.sh", "public-keys/**", "update-server/Caddyfile", "update-server/certs/neosecra-origin.crt", "update-server/src/cloudflare-origin-test-012.sh", "docs/CUSTOMER-INSTALL.md"]
+zaman = 600
+
+# test_agent_rollback_policy, test_rollback_policy_behavior'dan içe aktarır: tek girdi.
+# Linux'ta 2 test daha açılır (POSIX kimlik modu / sembolik bağ; Windows'ta skipif os.name == "nt").
+# BİLİNEN SINIR: tetik `deployment/v1/**` geniştir; test kendi ağacını deployment/v1'den kurduğu için daraltılmadı.
+[testler.geri-alma]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_rollback_policy_behavior.py tests/test_agent_rollback_policy.py tests/test_pointer_only_rollback_contract.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "Geri alma politikası ve ajan davranışı (32 test): yetki belgesi, tek yönlü sayaç, işaretçi geri alma"
+kapsam = ["tests/test_rollback_policy_behavior.py", "tests/test_agent_rollback_policy.py", "tests/test_pointer_only_rollback_contract.py"]
+tetik = ["deployment/v1/**"]
+zaman = 1200
+
+[testler.kurtarma]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_recovery_003.py -q -p no:cacheprovider"
+tur = "birim"
+aciklama = "Yükseltme kurtarma (7 test): recovery.py"
+kapsam = ["tests/test_recovery_003.py"]
+tetik = ["deployment/v1/upgrade/recovery.py"]
+zaman = 300
+
+# EMİN DEĞİL: testte geçen `enforce.sh` izlenen dosya değil (.gitignore'da `/enforce.sh`); test onu
+# kendisi üretiyor olabilir. Tetik, testte adı geçen izlenen dosyalardan yazıldı.
+[testler.terfi-zorlama]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_promotion_enforcement.py -q -p no:cacheprovider"
+tur = "guvenlik"
+aciklama = "Terfi zorlaması (12 test): imza/attestation yoksa yükseltme durur; taklit docker ve cosign"
+kapsam = ["tests/test_promotion_enforcement.py"]
+tetik = ["deployment/v1/upgrade/**", "deployment/v1/agent/**", "deployment/v1/lib/**", "tests/fixtures/legacy_allowlist.json"]
+zaman = 600
+
+[testler.hotspot-guncelleyici]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_hotspot_updater_cleanup.py tests/test_hotspot_updater_recovery.py tests/test_hotspot_backup_free_contract.py tests/test_hotspot_release_contract.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "Hotspot güncelleyici (28 test): temizlik, kurtarma, yedeksiz sözleşme, yayın sözleşmesi"
+kapsam = ["tests/test_hotspot_updater_cleanup.py", "tests/test_hotspot_updater_recovery.py", "tests/test_hotspot_backup_free_contract.py", "tests/test_hotspot_release_contract.py"]
+tetik = ["deployment/v1/agent/**", "deployment/v1/upgrade/secure_extract.py", "deployment/v1/upgrade/rollback.sh", "deployment/v1/schemas/**", "update-server/publish.sh", "update-server/bootstrap-hotspot.sh"]
+zaman = 900
+
+[testler.hotspot-kurulum]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_hotspot_installer.py tests/test_hotspot_bootstrap_config.py tests/test_hotspot_storage_layout.py -q -p no:cacheprovider"
+tur = "entegrasyon"
+aciklama = "Hotspot kurulum ve önyükleme yapılandırması (12 test): kanal adresi, depolama düzeni"
+kapsam = ["tests/test_hotspot_installer.py", "tests/test_hotspot_bootstrap_config.py", "tests/test_hotspot_storage_layout.py"]
+tetik = ["update-server/bootstrap-hotspot.sh", "deployment/v1/agent/**", "deployment/v1/lib/**", "deployment/v1/upgrade/**"]
+zaman = 900
+
+# pynacl ister: test_airgap_package koşulsuz içe aktarır, test_pish_operator yoksa atlar ("pynacl not available").
+# Anahtarlar testte üretilir (`nacl.signing.SigningKey.generate()`); depodan anahtar okunmaz.
+[testler.airgap-pish]
+komut = "PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_airgap_package.py tests/test_pish_operator.py -q -p no:cacheprovider"
+tur = "birim"
+aciklama = "Air-gap kurulum paketi ve Pish operatör eşlemesi (10 test); imza anahtarı test içinde üretilir"
+kapsam = ["tests/test_airgap_package.py", "tests/test_pish_operator.py"]
+tetik = ["deployment/v1/install/airgap_installer.py", "deployment/v1/upgrade/verify_mapping.py"]
+zaman = 300
+
+# Kabuk testi: gerçek update-agent.sh, imzasız kanalla durmalı. Betik başlığı: "No Docker, cosign, tar, or
+# network stubs are installed". EMİN DEĞİL: gerçek `minisign` ikilisi yokken beklenen sonucu verip vermediği
+# (public-keys/update-neosecra-com.pub okuyor). İlk görev doğrular; ENV_FAIL ise önkoşula minisign eklenir.
+[testler.e2e-terfi-negatif]
+komut = "bash tests/test_e2e_promotion.sh"
+tur = "uctan-uca"
+aciklama = "Uçtan uca olumsuz terfi: imzasız assessment-stable kanalı ile update-agent hiçbir şeyi yükseltmez"
+kapsam = ["tests/test_e2e_promotion.sh"]
+tetik = ["deployment/v1/agent/update-agent.sh", "deployment/v1/agent/artifact-verifier.sh", "deployment/v1/lib/**", "public-keys/**"]
+zaman = 600
+
+# =====================================================================================
+# NOTLAR
+# =====================================================================================
+# Sayım: kapılar 21 + 28; modüller 37 + 12 + 3 + 38 + 31 + 16 + 32 + 7 + 12 + 28 + 12 + 10 = 287 işlev.
+#
+# LINUX'TA AÇILAN EK TESTLER (ayrı girdi değil, yukarıdaki girdilerin içinde):
+#   tests/test_backup_scripts.py 343 ve 434. satır: skipif(not POSIX_MODES)           -> yedek-geri
+#   tests/test_rollback_policy_behavior.py 646 ve 660. satır: skipif(os.name == "nt") -> geri-alma
+#   Ayrıca Windows'ta `C:\Program Files\Git\bin\bash.exe` sabit yolu yerine `shutil.which("bash")` kullanılır.
+#   İlk görev, girdi başına atlanan (skip) test sayısını yazar; Linux'ta beklenen: bu 4 testin koşması.
+#
+# KATALOĞA BİLEREK YAZILMAYANLAR (kabul_katalog = "hepsi" iken `checks` dışındaki konteynersiz girdi
+# her kabulde "diger" grubunda koşar; bu yüzden aşağıdakiler ancak hazır olunca eklenir):
+#   shellcheck   — AGENTS.md "shellcheck <file> when available" der; depoda `.shellcheckrc` yok, CI koşturmuyor,
+#                  mevcut bulgu sayısı BİLİNMİYOR. ilk-gorevler.md 2 taban ölçümünü yapar; temizse şu girdi
+#                  `her_zaman = true` ile eklenir:
+#                  komut = "git ls-files -z -- '*.sh' | while IFS= read -r -d '' f; do [ -f \"$f\" ] && printf '%s\\0' \"$f\"; done | xargs -0 shellcheck -S warning"
+#   tam-paket    — tek süreçte `python3 -m pytest tests` ayrı girdi olarak yazılmadı; haftalık koşu
+#                  `village test kos --tam --proje dagitim` ile yapılır.
+#   onyayin-kapisi — `ci/prerelease-gate.sh` gerçek `minisign` ve `docker` ister (GATE_TOOLS). Konteyner imajı
+#                  tanımlı değil; yayın öncesi kapı insan işidir (/vd-release), köy kabul kapısı değildir.
+#   update-server/src/*.sh (e2e-test, regression-test, agent-contract-test, cloudflare-origin-test-012) —
+#                  içerikleri okunmadı; canlı uca gidip gitmedikleri bilinmiyor. Doğrulanmadan eklenmez.
