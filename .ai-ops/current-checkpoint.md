@@ -1,3 +1,10 @@
+## 2026-12-15 — Assessment kararlı yayın denetimi
+
+- Beş Distribution test dosyası d6caee71e0165d3a1fa3c01366163b39b186404d kaynağından kanonik deploy-live ile uygulandı. Yedek 20261215T201735Z-cc4a825d7a8d-6dd4805dff327c35. Odaklı gruplarda 12, 33 ve 22 test geçti.
+- Assessment 1.3.94 paketi imzalı ve arşiv özeti 410c7859171dd15f94c82077f47f8f74d5e2f0a39469ab04a2b955e12034942b. Yayın hazırlığında eski kanal üreticisinin paketteki 1.3.48 alt sınırını katalog girdisine taşımadığı doğrulandı. Yayımlayıcı bu nedenle aktivasyon öncesi durduruldu.
+- Hazırlıkta alt sınır aktarımı yalnız Assessment stable için düzeltildi. Gerçek aday arşiviyle 1.3.48 eşiği ve aynı arşiv özeti görüldü. Odaklı 36 test geçti. Yayın denetimini çalıştıran geçici konteynerde iki yedekleme sarmalayıcısının görünürlüğü de düzeltildi. Bekleyen adım yayın kodu onayı, tam denetim ve kararlı yayın.
+- Son doğrulama Assessment stable 1.3.29, Hotspot stable 0.3.171. Hotspot kanal ve imza SHA-256 değerleri ilk okumayla eşleşti. POC aynı 11 konteynerle sağlıklı. Kanıt ortak Assessment rehberinde.
+
 ## 2026-10-01 — Ortak update + lisans altyapısı (GÜNCEL DURUM — aşağıdaki eski bölümler tarihseldir)
 
 - Kaynak HEAD `5acd955` (origin/main ile eşit). Ayrıntı ve kanıtlar: `.ai-ops/fix-log.md` en üst kayıt. Plan ve kararlar: `E:\projects\.ai-ops\UPDATE-LICENSE-UNIFICATION-PLAN.md`. Ürün iş emirleri: `E:\projects\shared-guides\integration\`.

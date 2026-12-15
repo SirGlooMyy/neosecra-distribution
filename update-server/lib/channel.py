@@ -2,10 +2,11 @@
 """Append a release while preserving all historical release JSON bytes."""
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from registry import read_json, images, validate_channel, monotonic
+from registry import VERSION, images, monotonic, read_json, unique_object, validate_channel
 
 BASE_URL='https://update.neosecra.com'
 
@@ -61,6 +62,43 @@ def metadata(path, relative):
     return {'url':BASE_URL+'/'+relative+'/'+path.name,'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
             'size_bytes':path.stat().st_size,'signature_url':BASE_URL+'/'+relative+'/'+path.name+'.minisig'}
 
+def assessment_upgrade_floor(archive, release_version):
+    from bundle_lock import TarReader
+
+    names = {"release-manifest.yaml", "release-manifest.json"}
+    with TarReader(Path(archive)) as stream:
+        manifests = [member for member in stream.getmembers() if Path(member.name).name in names]
+        if len(manifests) != 1 or not manifests[0].isfile() or manifests[0].size > 1024 * 1024:
+            raise ValueError("Assessment stable requires one safe release manifest")
+        manifest = manifests[0]
+        with stream.extractfile(manifest) as source:
+            text = source.read().decode("utf-8")
+
+    floor = None
+    if manifest.name.endswith(".json"):
+        data = json.loads(text, object_pairs_hook=unique_object)
+        if isinstance(data, dict):
+            floor = data.get("minimum_upgrade_version")
+    else:
+        fields = re.findall(
+            r'''(?m)^(?:minimum_upgrade_version|'minimum_upgrade_version'|"minimum_upgrade_version")[ \t]*:[ \t]*([^\r\n]*)''',
+            text,
+        )
+        if len(fields) == 1:
+            match = re.fullmatch(
+                r'''(?P<quote>['"]?)(?P<version>[0-9]+\.[0-9]+\.[0-9]+)(?P=quote)(?:[ \t]+#.*)?[ \t]*''',
+                fields[0],
+            )
+            if match:
+                floor = match["version"]
+
+    if not isinstance(floor, str) or not VERSION.fullmatch(floor):
+        raise ValueError("Assessment stable requires a valid minimum_upgrade_version in the release manifest")
+    if tuple(map(int, floor.split("."))) > tuple(map(int, release_version.split("."))):
+        raise ValueError("Assessment minimum_upgrade_version is newer than the release")
+    return floor
+
+
 def build(reg, channel, version, source, output, relative, archive, bundle, bootstrap, extra):
     if source.is_file():
         raw=source.read_bytes().decode('utf-8')
@@ -74,6 +112,8 @@ def build(reg, channel, version, source, output, relative, archive, bundle, boot
     monotonic(data,version,arch['sha256'])
     now=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     release={'version':version,'released_at':now,'archive':arch,'bootstrap':metadata(Path(bootstrap),relative) if bootstrap else None}
+    if reg['code'] == 'assessment' and channel == 'assessment-stable':
+        release['minimum_current_version'] = assessment_upgrade_floor(archive, version)
     if bundle:
         release['docker_bundle']=metadata(Path(bundle),relative)
         release['bundle_url']=release['docker_bundle']['url']

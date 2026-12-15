@@ -33,10 +33,12 @@ def lock_text(names=None):
 MANIFEST = 'product: neosecra-security-health\nversion: %s\ntrust_policy: minisign-package-v1\n'
 
 
-def archive(path, lock=None, manifests=1, trust=True, version=VERSION):
+def archive(path, lock=None, manifests=1, trust=True, version=VERSION, minimum='1.3.48'):
     root = 'neosecra-distribution-%s/deployment/' % version
     entries = {root + 'VERSION': version + '\n', root + 'lib/common.sh': '#!/usr/bin/env bash\n'}
     text = MANIFEST % version if trust else 'product: neosecra-security-health\nversion: %s\n' % version
+    if minimum is not None:
+        text += f'minimum_upgrade_version: "{minimum}"\n'
     entries[root + 'release-manifest.yaml'] = text
     for index in range(1, manifests):
         entries[root + 'extra%d/release-manifest.yaml' % index] = text
@@ -117,6 +119,16 @@ def test_stable_promotion_reuses_the_candidate_archive_bytes_and_signatures(tmp_
     assert {path.name: path.read_bytes() for path in release.iterdir()} == before
     assert channel(p, 'stable')['releases'][0]['archive'] == channel(p)['releases'][0]['archive']
     assert channel(p, 'stable')['channel'] == 'assessment-stable'
+    assert channel(p, 'stable')['releases'][0]['minimum_current_version'] == '1.3.48'
+
+
+@pytest.mark.parametrize('minimum', [None, 'invalid', '1.4.0'])
+def test_stable_rejects_an_invalid_upgrade_floor(tmp_path, minimum):
+    p = Publisher(tmp_path, stub_gates=True)
+    package = archive(tmp_path / 'a.tar.gz', minimum=minimum)
+    result = p.run(product='assessment', channel='stable', version=VERSION, archive=package, lock=write_lock(tmp_path))
+    assert result.returncode != 0 and 'minimum_upgrade_version' in result.stderr
+    assert not (p.www / 'channels/assessment-stable.json').exists()
 
 
 def test_a_changed_archive_cannot_be_promoted_under_the_same_version(tmp_path):
