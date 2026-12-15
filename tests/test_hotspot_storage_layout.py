@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "update-server" / "bootstrap-hotspot.sh"
-BASH = Path(r"C:\Program Files\Git\bin\bash.exe")
+BASH = Path(r"C:\Program Files\Git\bin\bash.exe") if os.name == "nt" else "bash"
 
 
 def _storage_block() -> str:

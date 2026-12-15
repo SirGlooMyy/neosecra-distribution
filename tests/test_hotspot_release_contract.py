@@ -16,6 +16,7 @@ BOOTSTRAP = ROOT / "update-server" / "bootstrap-hotspot.sh"
 UPDATER = ROOT / "deployment" / "v1" / "agent" / "hotspot-updater.sh"
 INSTALLER = ROOT / "deployment" / "v1" / "agent" / "install-hotspot-agent.sh"
 PUBLISH = ROOT / "update-server" / "publish.sh"
+CHANNEL_BUILDER = ROOT / "update-server" / "lib" / "channel.py"
 
 
 def _run_extractor(archive: Path, destination: Path) -> subprocess.CompletedProcess[str]:
@@ -62,6 +63,7 @@ def test_hotspot_scripts_keep_monotonic_and_recovery_guards() -> None:
     updater = UPDATER.read_text(encoding="utf-8")
     installer = INSTALLER.read_text(encoding="utf-8")
     publisher = PUBLISH.read_text(encoding="utf-8")
+    channel_builder = CHANNEL_BUILDER.read_text(encoding="utf-8")
     bootstrap = BOOTSTRAP.read_text(encoding="utf-8")
 
     assert "Hotspot downgrade is not permitted" in updater
@@ -79,7 +81,8 @@ def test_hotspot_scripts_keep_monotonic_and_recovery_guards() -> None:
     assert 'INITIAL_ADMIN_FILE="${STATE_DIR}/initial-admin-password"' in bootstrap
     # Payload permissions are normalised after extraction (umask 077 installer).
     assert 'chmod -R u+rwX,go+rX,go-w "$RELEASE_DIR"' in bootstrap
-    assert "validate_channel_monotonic" in publisher
+    assert '"${SCRIPT_DIR}/lib/channel.py" build' in publisher
+    assert "monotonic(data,version,arch['sha256'])" in channel_builder
     assert "immutable release violation" in publisher
     assert "ensure_env POSTGRES_PASSWORD" in bootstrap
     assert "ensure_env CLICKHOUSE_PASSWORD" in bootstrap

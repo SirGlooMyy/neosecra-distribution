@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 UPDATER = ROOT / "deployment" / "v1" / "agent" / "hotspot-updater.sh"
 AGENT = ROOT / "deployment" / "v1" / "agent" / "update-agent.sh"
 PUBLISH = ROOT / "update-server" / "publish.sh"
+HOTSPOT_REGISTRY = ROOT / "products" / "hotspot.json"
+MIGRATION_STEP = ROOT / "update-server" / "lib" / "steps" / "migration-contract.sh"
+MIGRATION_VALIDATOR = ROOT / "update-server" / "lib" / "migration.py"
 SCHEMA = ROOT / "deployment" / "v1" / "schemas" / "release-manifest.schema.json"
 
 
@@ -33,16 +36,25 @@ def test_agent_passes_signed_migration_contract_to_hotspot_updater():
 
 def test_publisher_requires_and_emits_hotspot_migration_contract():
     source = PUBLISH.read_text(encoding="utf-8")
+    registry = json.loads(HOTSPOT_REGISTRY.read_text(encoding="utf-8"))
+    step = MIGRATION_STEP.read_text(encoding="utf-8")
+    validator = MIGRATION_VALIDATOR.read_text(encoding="utf-8")
     assert "--migration-metadata" in source
-    assert "required for --product hotspot" in source
-    assert "validate_hotspot_migration_metadata" in source
-    assert 'new_rel["migration_contract"]' in source
-    assert 'new_rel["backup_required"] = False' in source
+    assert registry["migration_metadata"] == "required"
+    assert registry["rollback_policy"] == "pointer-only"
+    assert "migration-contract" in registry["steps"]
+    assert 'lib/migration.py" "$MIGRATION_METADATA" "$RELEASE_EXTRA"' in step
+    assert '"migration_contract": data' in validator
+    assert '"backup_required": False' in validator
 
 
 def test_manifest_requires_backup_free_migration_fields():
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-    upgrade = schema["properties"]["upgrade"]
+    pointer_only = next(
+        rule for rule in schema["allOf"]
+        if rule["if"]["properties"]["rollback"]["properties"]["database_strategy"] == {"const": "none"}
+    )
+    upgrade = pointer_only["then"]["properties"]["upgrade"]
     assert upgrade["properties"]["backup_required"] == {"const": False}
     assert {
         "migration_strategy",
