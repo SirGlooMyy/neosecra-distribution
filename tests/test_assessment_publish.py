@@ -33,7 +33,7 @@ def lock_text(names=None):
 MANIFEST = 'product: neosecra-security-health\nversion: %s\ntrust_policy: minisign-package-v1\n'
 
 
-def archive(path, lock=None, manifests=1, trust=True, version=VERSION, minimum='1.3.48'):
+def archive(path, lock=None, manifests=1, trust=True, version=VERSION, minimum='1.0.0'):
     root = 'neosecra-distribution-%s/deployment/' % version
     entries = {root + 'VERSION': version + '\n', root + 'lib/common.sh': '#!/usr/bin/env bash\n'}
     text = MANIFEST % version if trust else 'product: neosecra-security-health\nversion: %s\n' % version
@@ -110,7 +110,7 @@ def test_candidate_is_not_gated_but_stable_is(tmp_path):
 
 def test_stable_promotion_reuses_the_candidate_archive_bytes_and_signatures(tmp_path):
     p = Publisher(tmp_path, stub_gates=True)
-    package = archive(tmp_path / 'a.tar.gz')
+    package = archive(tmp_path / 'a.tar.gz', minimum='1.3.48')
     lock = write_lock(tmp_path)
     ok(p.run(product='assessment', channel='candidate', version=VERSION, archive=package, lock=lock))
     release = p.www / ('releases/' + VERSION)
