@@ -17,6 +17,8 @@ def base_env(tmp_path):
 
     env_file = tmp_path / ".env.v1"
     env_file.write_text("BACKEND_IMAGE=old\nFRONTEND_IMAGE=old\n")
+    release_manifest = tmp_path / "release-manifest.yaml"
+    release_manifest.write_text("trust_policy: minisign-package-v1\n")
 
     legacy_list = tmp_path / "legacy_allowlist.json"
     legacy_list.write_text(json.dumps({
@@ -53,6 +55,9 @@ def base_env(tmp_path):
 export PATH="{bin_dir}:$PATH"
 export NEOSECRA_COSIGN_PUBKEY="{pubkey}"
 export V1_ROOT="{REPO_ROOT}/deployment/v1"
+export UPGRADE_SCRIPT_DIR="{REPO_ROOT}/deployment/v1/upgrade"
+export RECOVERY_ROOT="{REPO_ROOT}/deployment/v1"
+export MANIFEST_FILE="{release_manifest}"
 export CHANNEL_JSON='{json.dumps(channel_json)}'
 export TARGET="1.0.0"
 if [[ -n "$BASH_X" ]]; then set -x; fi
@@ -62,6 +67,7 @@ export EXPECTED_SHA256="473a0f4c3be8a93681a267e3b1e9a7dcda1151010ac40cccabe1aa56
 sed -n '/upsert_env_value_atomic() {{/,/^}}/p' "{UPGRADE_SH}" > enforce.sh
 sed -n '/enforce_image_security() {{/,/^}}/p' "{UPGRADE_SH}" >> enforce.sh
 source enforce.sh
+source "{REPO_ROOT}/deployment/v1/lib/manifest.sh"
 
 warn() {{ echo "WARN: $*"; }}
 log() {{ echo "LOG: $*"; }}
@@ -77,7 +83,9 @@ enforce_image_security
         if extra_env:
             env.update(extra_env)
         
-        return subprocess.run(["bash", str(test_script)], capture_output=True, text=True, env=env)
+        return subprocess.run(
+            ["bash", str(test_script)], capture_output=True, text=True, env=env, cwd=tmp_path
+        )
 
     return run_script, env_file
 
@@ -205,19 +213,29 @@ def test_minisign_archive_digest_missing(base_env):
 
 def test_atomic_env_update(base_env):
     run_script, env_file = base_env
-    # We simulate a success mapping, but signature fails. Env should remain unchanged.
-    channel = {
-        "channel": "soc-stable", "product": "soc", "product_code": "soc",
-        "edition": "standard", "status": "available", "updated": "2026-08-31T00:00:00Z",
-        "current_version": "1.0.0",
-        "releases": [{"version": "1.0.0", "images": {
-            "backend": {"reference": "reg/backend", "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-        }}]
+    backend_digest = "sha256:" + "a" * 64
+    frontend_digest = "sha256:" + "b" * 64
+    mismatched_digest = "sha256:" + "c" * 64
+    channel = get_standard_channel(backend_digest)
+    channel["releases"][0]["images"]["frontend"] = {
+        "reference": "reg/frontend", "digest": frontend_digest,
     }
-    docker_mock = get_standard_docker_mock("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-    cosign_mock = """#!/bin/bash\nexit 1""" # fails signature
-    res = run_script(docker_mock, cosign_mock, channel, {"BASH_X": "1"})
-    assert res.returncode == 4
+    compose = {"services": {
+        "backend": {"image": f"reg/backend@{backend_digest}"},
+        "frontend": {"image": f"reg/frontend@{frontend_digest}"},
+    }}
+    docker_mock = f"""#!/bin/bash
+if [[ "$1" == compose && "$2" == config ]]; then
+  echo '{json.dumps(compose)}'
+elif [[ "$1" == inspect && "$4" == *backend* ]]; then
+  echo '{backend_digest}'
+elif [[ "$1" == inspect && "$4" == *frontend* ]]; then
+  echo '{mismatched_digest}'
+fi
+"""
+    result = run_script(docker_mock, None, channel)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert "DIGEST_MISMATCH" in result.stdout
     assert env_file.read_text() == "BACKEND_IMAGE=old\nFRONTEND_IMAGE=old\n"
 
 def test_success_three_images(base_env):
