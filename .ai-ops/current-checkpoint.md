@@ -1,3 +1,9 @@
+## 2026-12-15 · Assessment 1.3.94 kararlı yayını
+
+- Canlı yayın aracı `8557a3a` ile imzalı Assessment paketinin `1.3.48` yükseltme alt sınırını kararlı kataloğa taşır. Dağıtım yedeği `20261215T202956Z-d6caee71e016-5f20a10422c404b7`. Eski test paketi ve izole denetim girdileri düzeltildi. Canlı test dosyası `7b1c3ffa8647bac6b10861e73e5f4d00e334b24a`, yedeği `20261215T204228Z-8557a3a54d20-8142efbefb518079`.
+- Kanonik `update-server/publish.sh --product assessment --channel stable --version 1.3.94` çalıştı. Ağsız Linux Distribution denetiminde 754 başarılı, 46 atlandı, 0 hata. İmzalı kaynak `42e87a834c51619a71f737bddc9e1dbe0a2fe5ae`. İmzalı katalog, arşiv, bootstrap ve registry imaj özetleri dış istemciden doğrulandı.
+- Hotspot 0.3.171 kanal ve imza özetleri yayın öncesiyle eşleşti. Aynı 11 Hotspot POC konteyneri sağlıklı. Bu yayında servis yeniden başlatması yapılmadı. Assessment 1.3.48 öncesi müşteri kurulumları için ara sürüm akışının kurulumu ayrı kabul kalemi. Kanıt [kararlı kanal](https://update.neosecra.com/channels/assessment-stable.json) ve ortak Assessment rehberinde.
+
 ## 2026-12-15 — Assessment kararlı yayın denetimi
 
 - Beş Distribution test dosyası d6caee71e0165d3a1fa3c01366163b39b186404d kaynağından kanonik deploy-live ile uygulandı. Yedek 20261215T201735Z-cc4a825d7a8d-6dd4805dff327c35. Odaklı gruplarda 12, 33 ve 22 test geçti.
