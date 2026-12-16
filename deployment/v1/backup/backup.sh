@@ -87,6 +87,13 @@ require_nonempty_stream() {
   cat
 }
 encrypt_stream() { if [[ $ENCRYPT -eq 1 ]]; then age "${AGE_ARGS[@]}"; else cat; fi; }
+write_backup_stream() {
+  if [[ "${ASSESSMENT_BACKUP_SPACE_GUARD:-0}" == 1 ]]; then
+    python3 "${V1_ROOT}/backup/retention.py" guard "$TARGET"
+  else
+    cat
+  fi
+}
 file_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null || echo "?"; }
 
 # --- Target directory: 0700 (tighten a loose pre-existing one) ---
@@ -123,7 +130,7 @@ if stack_is_running; then
   PGDB=$(env_value POSTGRES_DB neosecra_assessment)
   : > "$DB_PART"; chmod 0600 "$DB_PART"
   if run_compose exec -T postgres pg_dump -U "$PGUSER" -d "$PGDB" 2>/dev/null \
-      | require_nonempty_stream | gzip -c | encrypt_stream > "$DB_PART"; then
+      | require_nonempty_stream | gzip -c | encrypt_stream | write_backup_stream > "$DB_PART"; then
     [[ -s "$DB_PART" ]] || die "pg_dump output is empty — refusing incomplete backup" 12
     ok "pg_dump: $(du -h "$DB_PART" | cut -f1)"
   else
@@ -146,7 +153,7 @@ ACTIVE=$(read_installed_version 2>/dev/null || echo "?")
 echo "$ACTIVE" > "${STAGE}/active-version"
 
 : > "$CFG_PART"; chmod 0600 "$CFG_PART"
-if ! tar -cf - -C "$STAGE" . | gzip -c | encrypt_stream > "$CFG_PART"; then
+if ! tar -cf - -C "$STAGE" . | gzip -c | encrypt_stream | write_backup_stream > "$CFG_PART"; then
   die "config archive pipeline (tar/gzip/age) failed — refusing incomplete backup" 12
 fi
 [[ -s "$CFG_PART" ]] || die "config archive is empty — refusing incomplete backup" 12

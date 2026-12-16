@@ -18,6 +18,27 @@ compose_has_service() {
   run_compose config --services 2>/dev/null | tr -d '\r' | grep -qx -- "$1"
 }
 
+# Measure the running source database and its actual host backup filesystem.
+preflight_assessment_upgrade_backup() {
+  local database_bytes
+  mkdir -p -- "${BACKUP_ROOT}" || return 12
+  database_bytes="$(run_compose exec -T postgres psql -U "$(env_value POSTGRES_USER neosecra)" \
+    -d "$(env_value POSTGRES_DB neosecra_assessment)" -At -v ON_ERROR_STOP=1 \
+    -c 'SELECT pg_database_size(current_database())')" || return 12
+  python3 "${V1_ROOT}/backup/retention.py" preflight "${BACKUP_ROOT}" "$database_bytes"
+}
+
+retain_assessment_upgrade_backups() {
+  if ! is_assessment_runtime || [[ -z "${BACKUP_TARGET:-}" ]]; then return 0; fi
+  local -a flags=()
+  case "$(env_value BACKUP_RETENTION_MODE report)" in
+    report) ;;
+    apply) flags=(--apply) ;;
+    *) warn "Unknown BACKUP_RETENTION_MODE; leaving backup retention in report mode" ;;
+  esac
+  python3 "${ORIGINAL_V1_ROOT}/backup/retention.py" retain "${BACKUP_ROOT}" "$CURRENT" "$BACKUP_TARGET" "${flags[@]}"
+}
+
 # Switch every application service to the new release together.
 #
 # Assessment: the beat scheduler runs the same image as backend/worker and must

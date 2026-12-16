@@ -62,5 +62,29 @@ identity root-only: encryption protects copies exported off-device.
 
 ## Rotation
 
-This skeleton does not manage retention. Keep backups off-host and rotate per
+Standalone backups require an off-host copy and retention per
 your policy. Never store backups on the same volume as the live database.
+
+
+### Assessment upgrade backup capacity and retention
+
+Before writing a pre-upgrade backup, the Assessment updater reads the size of
+the live PostgreSQL database through its existing maintenance connection and
+checks the filesystem that holds BACKUP_ROOT. The estimate reserves twice the
+reported database size plus 1 GiB of free space. It also checks available
+inodes. The stream stops before consuming the 1 GiB reserve even when the
+estimate is exceeded. A failed attempt does not proceed to the migration.
+
+After a successful upgrade, the updater reports rotation candidates by
+default. Set BACKUP_RETENTION_MODE=apply in the installation configuration
+after reviewing the report to allow rotation during future successful
+upgrades. Rotation preserves the newest three checksum-verified encrypted
+backups, every backup made in the last 30 days, the backup for the current
+transaction, and the previous version's rollback selection. A backup folder
+with an extra .keep file is also excluded. It only handles canonical,
+complete encrypted backup directories whose files match their manifest and
+checksums. Manually copied, incomplete, corrupt, plaintext and unrecognized
+directories remain available for operator review.
+
+Checksums verify the saved ciphertext. Keep an off-host copy and periodically
+restore an encrypted backup into an isolated database to verify recoverability.

@@ -1,3 +1,10 @@
+## 2026-12-16T11:39+03:00 · Assessment yükseltme yedeği disk alanı ve saklama
+
+- Eski yükseltme sadece kurulum dosya sisteminde 1024 MiB sabit alan ölçüyordu. Yedek mount ayrı olabiliyor ve yükseltme yedekleri için yaş/adet temizliği yoktu. POC'ta 50 üst klasör ve 112 GB boş alan gözlendi.
+- deployment/v1/backup/retention.py ile lib/assessment_upgrade.sh, upgrade/upgrade.sh ve backup/backup.sh ölçülen veritabanı büyüklüğü, 1 GiB akış rezervi, tekil hedef klasörü ve başarılı yükseltme sonrası güvenli saklama raporunu uygular.
+- tests/test_assessment_backup_retention.py ve tests/test_backup_scripts.py düşük disk, akış kesilmesi, 3/30/rollback koruması, bozuk yedek ve tekrar çalıştırma. Odaklı gruplar 67/8/7 geçti. Bash sözdizimi ve diff kontrolü geçti. Bazı koşul kümeleri örtüşür.
+- Taban 7b1c3ffa8647bac6b10861e73e5f4d00e334b24a. Mevcut Kararlı 1.3.95'e veya POC yedeklerine uygulanmadı. Eski istemci ilk yükseltmede kendi eski runtime'ını kullanır.
+
 ## 2026-12-15 — Assessment kararlı yayın denetimi
 
 - Beş Distribution test dosyası d6caee71e0165d3a1fa3c01366163b39b186404d kaynağından kanonik deploy-live ile uygulandı. Yedek 20261215T201735Z-cc4a825d7a8d-6dd4805dff327c35. Odaklı gruplarda 12, 33 ve 22 test geçti.

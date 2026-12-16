@@ -940,11 +940,22 @@ if [[ "$ROLLBACK_POLICY" == "none" ]]; then
   validate_backup_free_migration_contract
   BACKUP_TARGET=""
 else
+  BACKUP_SPACE_GUARD=0
+  if type -t preflight_assessment_upgrade_backup >/dev/null 2>&1 && is_assessment_runtime; then
+    preflight_assessment_upgrade_backup || die "Pre-upgrade backup capacity check failed" 12
+    BACKUP_SPACE_GUARD=1
+  fi
   STAMP=$(date -u +%Y%m%dT%H%M%SZ)
   BACKUP_TARGET="${BACKUP_ROOT}/${STAMP}-${CURRENT}"
-  mkdir -p "$BACKUP_TARGET"
-  bash "${V1_ROOT}/backup/backup.sh" --target "$BACKUP_TARGET" ||
+  if [[ "$BACKUP_SPACE_GUARD" -eq 1 ]]; then
+    mkdir -- "$BACKUP_TARGET" || die "Backup target already exists or cannot be created" 12
+  else
+    mkdir -p "$BACKUP_TARGET"
+  fi
+  if ! ASSESSMENT_BACKUP_SPACE_GUARD="$BACKUP_SPACE_GUARD" bash "${V1_ROOT}/backup/backup.sh" --target "$BACKUP_TARGET"; then
+    if [[ "$BACKUP_SPACE_GUARD" -eq 1 ]]; then rmdir -- "$BACKUP_TARGET" 2>/dev/null || true; fi
     die "Pre-upgrade backup failed; refusing upgrade" 12
+  fi
   ok "Pre-upgrade backup: ${BACKUP_TARGET}"
   POST_BACKUP=1
 fi
@@ -1400,5 +1411,9 @@ write_installed_version "$TARGET"
 
 switch_current "$TARGET"
 write_journal "upgrade-${CURRENT}-to-${TARGET}-$(date -u +%Y%m%dT%H%M%SZ).json"
+
+if type -t retain_assessment_upgrade_backups >/dev/null 2>&1; then
+  retain_assessment_upgrade_backups || warn "Upgrade completed; backup retention needs operator review"
+fi
 
 ok "Upgrade complete: ${CURRENT} -> ${TARGET}"

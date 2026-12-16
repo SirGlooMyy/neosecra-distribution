@@ -548,6 +548,24 @@ def test_v1_stream_failure_leaves_nothing(v1: V1):
     assert [p for p in v1.files() if p.is_file()] == []
 
 
+def test_v1_guard_failure_removes_only_the_current_partial(v1: V1):
+    prior_backup = v1.e.tmp / "prior.age"
+    prior_backup.write_bytes(b"retained backup")
+    guard = v1.v1 / "backup" / "retention.py"
+    guard.write_text(
+        'import sys\nsys.stdout.buffer.write(sys.stdin.buffer.read(1))\nraise SystemExit(12)\n',
+        encoding="utf-8",
+    )
+
+    failed = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT, ASSESSMENT_BACKUP_SPACE_GUARD="1")
+
+    assert failed.returncode == 12
+    assert v1.files() == []
+    assert prior_backup.read_bytes() == b"retained backup"
+    v1.make_encrypted()
+    assert (v1.target / "MANIFEST").is_file()
+
+
 def test_v1_missing_env_refused_and_cleaned(v1: V1):
     (v1.v1 / ".env.v1").unlink()
     r = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT)

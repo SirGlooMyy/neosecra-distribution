@@ -1,3 +1,10 @@
+## 2026-12-16 — Assessment yükseltme yedeği disk koruması
+
+- Taban 7b1c3ffa8647bac6b10861e73e5f4d00e334b24a, dal codex/assessment-backup-retention. Assessment 1.3.95 Kararlı imzalı yayımlandı. POC 1.3.94 aynı kanalda 1.3.95'i görüyor.
+- Gerçek backup filesystem PostgreSQL boyutu ve rezervle kontrol ediliyor. Akış rezervi ihlal ederse yalnız o denemenin geçici yazımları temizlenir. Çakışan hedef klasör yazılmaz. Son üç doğrulanmış yedek, 30 gün, canlı işlem ve geri dönüş seçimi korunur.
+- Varsayılan rapor modu. Apply yalnız tamamlanmış yükseltmeden sonra, mevcut yükseltme kilidi altında ve kanonik checksum doğrulanmış age dosyaları için. POC canlı dosyalarına uygulanmadı.
+- 67 Assessment davranış/saklama, 8 odaklı akış ve 7 mevcut yedek/rollback testi geçti. Bash sözdizimi geçti. ShellCheck ortamda yok. Yeni Distribution kodu canlı veya imzalı 1.3.95 paketinde yok.
+
 ## 2026-12-15 — Assessment kararlı yayın denetimi
 
 - Beş Distribution test dosyası d6caee71e0165d3a1fa3c01366163b39b186404d kaynağından kanonik deploy-live ile uygulandı. Yedek 20261215T201735Z-cc4a825d7a8d-6dd4805dff327c35. Odaklı gruplarda 12, 33 ve 22 test geçti.
