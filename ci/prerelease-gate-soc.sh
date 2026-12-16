@@ -158,8 +158,13 @@ for line in manifest.read_text(encoding="utf-8").splitlines():
     if ":" not in line:
         continue
     key, value = line.split(":", 1)
+    if key == "database_revision":
+        if key in fields:
+            raise SystemExit("SOC stable package declares more than one database revision")
+        fields[key] = value.strip().strip("'\"")
     if key.strip() in {"product", "edition", "version", "channel", "build_commit", "rollback_pointer", "release_package_ready", "rollback_runtime_verified"}:
         fields[key.strip()] = value.strip().strip("'\"")
+target_revision = fields.get("database_revision", "")
 if (fields.get("product") != "neosecra-soc" or fields.get("edition") != "soc" or
         fields.get("version") != version or fields.get("channel") != "stable" or
         fields.get("release_package_ready") != "true" or
@@ -178,19 +183,25 @@ for name in expected:
         raise SystemExit(f"SOC SBOM is not SPDX-2.3: {name}")
 if method == "minisign-package-v1":
     receipt = json.loads(Path(receipt_path).read_text(encoding="utf-8"))
-    if (receipt.get("format") != "soc-stable-preflight-v1" or receipt.get("version") != version or
+    if (not re.fullmatch(r"[0-9]{3}_[a-z0-9_]+", target_revision) or
+            receipt.get("format") != "soc-stable-preflight-v1" or receipt.get("version") != version or
             receipt.get("source_revision") != fields["build_commit"] or
             receipt.get("archive_sha256") != hashlib.sha256(archive.read_bytes()).hexdigest() or
             receipt.get("bundle_sha256") != hashlib.sha256(bundle.read_bytes()).hexdigest() or
             receipt.get("images_lock_sha256") != hashlib.sha256(images_lock.read_bytes()).hexdigest() or
             not re.fullmatch(r"[0-9a-f]{64}", receipt.get("previous_images_lock_sha256", "")) or
             not str(receipt.get("poc_backup_path", "")).startswith("/var/backups/neosecra-soc/") or
-            receipt.get("target_database_revision") != "120_soc_intake_processing_state"):
+            receipt.get("target_database_revision") != target_revision):
         raise SystemExit("SOC root-pinned preflight receipt does not bind release inputs")
     for key in ("poc_backup_checksum_verified", "isolated_postgres_restore_verified",
-                "isolated_redis_restore_verified", "previous_backend_schema120_health_verified"):
+                "isolated_redis_restore_verified"):
         if receipt.get(key) is not True:
             raise SystemExit("SOC preflight receipt lacks a verified rollback gate")
+    rollback_verified = receipt.get("previous_backend_target_schema_health_verified")
+    if rollback_verified is None and target_revision == "120_soc_intake_processing_state":
+        rollback_verified = receipt.get("previous_backend_schema120_health_verified")
+    if rollback_verified is not True:
+        raise SystemExit("SOC preflight receipt lacks previous backend health at the target database revision")
 PY
 
 if [[ "$METHOD" == "cosign-spdx-v1" ]]; then
