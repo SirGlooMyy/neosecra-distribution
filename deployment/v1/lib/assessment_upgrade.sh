@@ -14,6 +14,21 @@ upgrade_product_code() {
 }
 is_assessment_runtime() { [[ "$(upgrade_product_code)" == "assessment" ]]; }
 
+# A named volume created by an older image can still be root-owned.
+# Keep existing schedule data and make only the scheduler volume writable.
+prepare_assessment_beat_schedule() {
+  local declared_services
+  declared_services="$(run_compose config --services)" || return 1
+  grep -Fxq beat <<< "${declared_services//$'\r'/}" || return 0
+  run_compose run --rm --no-deps -T --user 0:0 --entrypoint sh beat -ec '
+    test -d /app/.celery && test ! -L /app/.celery
+    chown 1001:1001 /app/.celery
+    chmod u+rwx /app/.celery
+    find /app/.celery -maxdepth 1 -name "celerybeat-schedule*" -type f \
+      -exec chown -h 1001:1001 {} + -exec chmod u+rw {} +
+  '
+}
+
 # Measure the running source database and its actual host backup filesystem.
 preflight_assessment_upgrade_backup() {
   local database_bytes

@@ -7,6 +7,7 @@ V1_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${V1_ROOT}/lib/common.sh"
 source "${V1_ROOT}/lib/manifest.sh"
 source "${V1_ROOT}/lib/state.sh"
+source "${V1_ROOT}/lib/docker.sh"
 
 TIMEOUT=60; FAILS=0; TARGET=""; EXPECTED_REVISION=""
 usage() { cat <<EOF
@@ -86,6 +87,12 @@ rm -f "$health_file"
 # --- Worker ---
 run_compose ps --status running worker 2>/dev/null | grep -q worker && \
   chk_pass "Worker running" || chk_fail "Worker not running"
+if [[ "$PRODUCT_CODE" == "assessment" ]]; then
+  services="$(run_compose config --services)" || die "Could not enumerate Assessment services" 1
+  if grep -Fxq beat <<< "${services//$'\r'/}"; then
+    wait_service_healthy beat "$TIMEOUT"
+  fi
+fi
 
 # --- Frontend ---
 FRONTEND_PORT="$(env_value FRONTEND_PORT 23300)"

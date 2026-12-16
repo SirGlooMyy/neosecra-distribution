@@ -255,6 +255,14 @@ def test_assessment_switch_refuses_an_incomplete_service_listing(harness):
     assert not any(' up ' in command for command in compose_calls(harness))
 
 
+def test_assessment_schedule_preparation_only_uses_the_beat_service(harness):
+    result = harness.run('prepare_assessment_beat_schedule', FAKE_SERVICES='backend worker beat frontend')
+    assert result.returncode == 0, result.stderr
+    tasks = [command for command in compose_calls(harness) if ' run ' in command]
+    assert len(tasks) == 1
+    assert 'run --rm --no-deps -T --user 0:0 --entrypoint sh beat -ec' in tasks[0]
+
+
 def test_other_products_keep_the_historic_switch_command(harness):
     harness.overlay()
     harness.env_file('COMPOSE_PROFILES=dast\n')

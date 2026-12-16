@@ -1348,6 +1348,8 @@ ensure_frontend_tls
 if type -t is_assessment_runtime >/dev/null && is_assessment_runtime; then
   run_compose run --rm --no-deps -T --entrypoint nginx frontend -t ||
     die "Staged Assessment frontend configuration failed validation" 13
+  prepare_assessment_beat_schedule ||
+    die "Assessment scheduler volume is not writable" 13
 fi
 
 run_compose up -d postgres redis
