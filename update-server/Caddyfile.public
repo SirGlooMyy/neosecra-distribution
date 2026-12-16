@@ -21,8 +21,16 @@ update.neosecra.com {
     # Release artifacts: immutable once published, cache aggressively
     @releases {
         path /releases/*
+        file
     }
     header @releases Cache-Control "public, max-age=31536000, immutable"
+
+    @missing_release {
+        path /releases/*
+        not file
+    }
+    header @missing_release Cache-Control "no-store"
+    respond @missing_release 404
 
     file_server
 }
