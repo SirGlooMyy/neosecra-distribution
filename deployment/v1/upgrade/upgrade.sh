@@ -728,6 +728,10 @@ prepare_target_release() {
     fi
   fi
 
+  if type -t preserve_assessment_frontend_site >/dev/null 2>&1; then
+    preserve_assessment_frontend_site "$V1_ROOT" "$staging" || die "Could not preserve the Assessment frontend site" 4
+  fi
+
   # The archive is already covered by the signed SHA-256 and minisig.  Never
   # rewrite its metadata after verification; validate it instead so an offline
   # override cannot smuggle a version lie into the target tree.
@@ -913,7 +917,10 @@ on_upgrade_exit() {
     fi
     _clear_staged_channel_marker
   fi
-  release_lock || true
+  # The agent retains ownership until its own EXIT trap.
+  if [[ "${NEOSECRA_AGENT_LOCK_HELD:-0}" != "1" ]]; then
+    release_lock || true
+  fi
   _prepare_release_cleanup
   exit "$ec"
 }
@@ -1338,6 +1345,10 @@ enforce_image_security 1
 # --- Dependencies ---
 log "Ensuring PostgreSQL and Redis are running..."
 ensure_frontend_tls
+if type -t is_assessment_runtime >/dev/null && is_assessment_runtime; then
+  run_compose run --rm --no-deps -T --entrypoint nginx frontend -t ||
+    die "Staged Assessment frontend configuration failed validation" 13
+fi
 
 run_compose up -d postgres redis
 wait_service_healthy postgres 90
@@ -1359,7 +1370,9 @@ if [[ $MIGRATE_OK -eq 0 ]]; then
 fi
 ok "Migrations applied"
 ensure_assessment_schema_compatibility || die "Assessment schema compatibility repair failed" 11
-sync_initial_admin_credentials || die "Initial admin credential synchronization failed" 11
+if ! type -t is_assessment_runtime >/dev/null || ! is_assessment_runtime; then
+  sync_initial_admin_credentials || die "Initial admin credential synchronization failed" 11
+fi
 
 # --- Restart ---
 python3 "${RECOVERY_ROOT}/upgrade/recovery.py" journal_step "${RECOVERY_ROOT}" "PROMOTE" "STARTED" "${EXEC_ID:-none}" "$TARGET"

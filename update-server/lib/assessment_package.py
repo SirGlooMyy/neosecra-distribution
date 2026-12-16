@@ -67,6 +67,7 @@ SHARED_SKIP = {'agent/hotspot-updater.sh', 'agent/install-hotspot-agent.sh'}
 SCRIPT_CHECKSUMS = (
     'upgrade/upgrade.sh', 'install/preflight.sh', 'install/postflight.sh', 'lib/common.sh',
     'lib/manifest.sh', 'lib/state.sh', 'lib/docker.sh', 'lib/logging.sh', 'upgrade/rollback.sh',
+    'lib/assessment_upgrade.sh', 'backup/backup.sh', 'backup/assessment_verified_dump.py',
 )
 EXECUTABLE_SUFFIXES = ('.sh',)
 EXECUTABLE_NAMES = {'bin/neosecra'}
@@ -178,6 +179,11 @@ def collect(product_root: Path, shared_root: Path, version: str, lock_text: str)
             if parts[0] in SKIPPED_TREES or (visible is not None and rel not in visible):
                 continue
             put(destination + '/' + '/'.join(parts), (product_root / rel).read_bytes())
+    site = 'config/nginx/security-health.conf'
+    if site not in files:
+        fail('missing Assessment frontend site configuration')
+    put(site + '.sha256', (hashlib.sha256(files[site]).hexdigest() + '\n').encode('ascii'))
+    verified_dump = 'backup/assessment_verified_dump.py'
     for directory in SHARED_DIRS:
         source = 'deployment/v1/' + directory
         visible = _git_visible(shared_root, source)
@@ -186,6 +192,8 @@ def collect(product_root: Path, shared_root: Path, version: str, lock_text: str)
             if inner in SHARED_SKIP or (visible is not None and rel not in visible):
                 continue
             put(inner, (shared_root / rel).read_bytes())
+    if verified_dump not in files:
+        fail('missing Assessment verified database backup helper')
     put('VERSION', (version + chr(10)).encode())
     put('release/images.lock', lock_text.encode())
     return files

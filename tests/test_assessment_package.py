@@ -179,6 +179,19 @@ def test_archive_is_accepted_by_the_real_extractor_and_has_the_runtime_layout(pr
     assert not [n for n in names if 'hotspot' in n]
 
 
+
+def test_signed_package_includes_backup_helper_and_pristine_nginx_digest(product, lock, tmp_path):
+    out = tmp_path / "release.tar.gz"
+    result = build(product, lock, out)
+    assert result.returncode == 0, result.stderr
+    with tarfile.open(out, "r:gz") as release:
+        base = f"neosecra-distribution-{VERSION}/deployment/"
+        site = base + "config/nginx/security-health.conf"
+        pristine_hash = release.extractfile(site + ".sha256").read().decode("ascii").strip()
+        assert pristine_hash == hashlib.sha256(release.extractfile(site).read()).hexdigest()
+        assert release.getmember(base + "backup/assessment_verified_dump.py").isfile()
+
+
 def test_shipped_text_files_never_carry_crlf(product, lock, tmp_path):
     out = tmp_path / 'a.tar.gz'
     assert build(product, lock, out).returncode == 0

@@ -17,6 +17,21 @@ backup/backup.sh --target /backups/neosecra-v1-<date>
 - Configure `age` and `BACKUP_AGE_RECIPIENT` or `BACKUP_AGE_RECIPIENTS_FILE`.
   Missing encryption settings or a stopped stack fail closed.
 
+Assessment uses the signed backup helper and the running backend's verified
+RLS backup context by default. The launcher runs the installed backend image
+without starting its application service, including during rollback.
+It streams the SQL to the existing
+gzip/age pipeline. The helper verifies RLS scope and COPY row counts before
+the encrypted artifacts are published. A failed verification aborts the
+backup without falling back to another database role. Other products keep
+their existing PostgreSQL dump path.
+
+Upgrade tooling runs from the installed source release. For existing
+Assessment versions that lack the verified helper, validate and provision
+compatible signed updater tooling before scheduling the first upgrade to this
+runtime. Publishing a new destination package alone cannot change the
+pre-backup launcher on an older host.
+
 ## What is NOT in a backup (on purpose)
 
 - `.env.v1` and configuration snapshots are included only in the encrypted

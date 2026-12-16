@@ -199,6 +199,8 @@ def test_dry_run_verifies_everything_and_changes_nothing(world):
 
 
 def test_adoption_records_the_running_release_and_keeps_secrets_private(world):
+    custom_site = 'server { server_name poc.example.test; }\n'
+    write(world.old / 'config/nginx/security-health.conf', custom_site)
     result = world.adopt()
     assert result.returncode == 0, result.stdout + result.stderr
     assert SECRET not in result.stdout + result.stderr
@@ -212,6 +214,7 @@ def test_adoption_records_the_running_release_and_keeps_secrets_private(world):
     assert (new / 'release/images.lock').is_file() and (new / 'docker-compose.v1.yml').is_file()
     assert (new / 'v1').exists()  # bridge for current/v1/agent/update-agent.sh
     assert (new / 'agent/update-agent.sh').is_file() and (new / 'config/tls/server.crt').read_text() == 'tls material\n'
+    assert (new / 'config/nginx/security-health.conf').read_text() == custom_site
     env = (new / '.env.v1').read_text()
     assert 'POSTGRES_PASSWORD=' + SECRET in env and 'NEOSECRA_VERSION=' + RUNNING in env  # carried, not regenerated
     assert 'BACKEND_IMAGE=registry.neosecra.com/security-health-backend:' + RUNNING in env  # what runs, exactly

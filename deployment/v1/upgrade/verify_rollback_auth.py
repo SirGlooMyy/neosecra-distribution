@@ -81,9 +81,14 @@ def _verify_signature(auth: dict[str, Any], auth_path: Path, v1_root: Path) -> N
     signatures = auth.get("signatures")
     minisig = signatures.get("minisign_signature") if isinstance(signatures, dict) else None
     if not isinstance(minisig, str) or not minisig.strip() or any(
-        ord(char) < 0x20 or ord(char) == 0x7F for char in minisig
+        (ord(char) < 0x20 and char not in "\r\n\t") or ord(char) == 0x7F for char in minisig
     ):
         die("Unsigned rollback authorization.")
+    lines = minisig.replace("\r\n", "\n").strip().split("\n")
+    if len(lines) == 1 and "\r" not in lines[0] and "\t" not in lines[0]:
+        lines.insert(0, "untrusted comment: rollback authorization")
+    elif len(lines) != 4 or not lines[0].startswith("untrusted comment: ") or not lines[2].startswith("trusted comment: "):
+        die("Rollback authorization minisign document is invalid.")
     pubkey_value = _expected("NEOSECRA_SIGNATURE_PUBKEY") or str(v1_root / "ca")
     pubkeys = _trusted_public_keys(pubkey_value)
     if not pubkeys:
@@ -97,12 +102,7 @@ def _verify_signature(auth: dict[str, Any], auth_path: Path, v1_root: Path) -> N
             payload_path = temp / "rollback.json"
             sig_path = temp / "rollback.json.minisig"
             payload_path.write_text(canonical_json, encoding="utf-8")
-            sig_path.write_text(
-                "untrusted comment: rollback authorization\n"
-                + minisig.strip()
-                + "\n",
-                encoding="utf-8",
-            )
+            sig_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
             last_detail = ""
             for pubkey in pubkeys:
                 try:

@@ -337,7 +337,7 @@ rotate_initial_admin_password() {
 
 upsert_env_value() {
   local key="$1" value="$2" tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp "$(dirname -- "$ENV_FILE")/.env-update.XXXXXX")" || return 1
   awk -v k="$key" -v v="$value" '
     BEGIN { done=0 }
     $0 ~ "^" k "=" { print k "=" v; done=1; next }

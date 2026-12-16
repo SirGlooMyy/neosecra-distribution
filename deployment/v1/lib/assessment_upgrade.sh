@@ -14,10 +14,6 @@ upgrade_product_code() {
 }
 is_assessment_runtime() { [[ "$(upgrade_product_code)" == "assessment" ]]; }
 
-compose_has_service() {
-  run_compose config --services 2>/dev/null | tr -d '\r' | grep -qx -- "$1"
-}
-
 # Measure the running source database and its actual host backup filesystem.
 preflight_assessment_upgrade_backup() {
   local database_bytes
@@ -51,8 +47,12 @@ switch_application_services() {
     run_compose up -d --force-recreate backend worker frontend
     return $?
   fi
+  local declared_services
   local -a services=(backend worker frontend)
-  compose_has_service beat && services=(backend worker beat frontend)
+  declared_services="$(run_compose config --services)" || return 1
+  if grep -Fxq beat <<< "${declared_services//$'\r'/}"; then
+    services=(backend worker beat frontend)
+  fi
   run_compose up -d --force-recreate "${services[@]}" || return 1
   if dast_overlay_active; then
     run_compose up -d zap dast-egress || return 1
@@ -60,62 +60,81 @@ switch_application_services() {
   return 0
 }
 
-# Login probe used after an upgrade.
-#
-# Assessment installations are stateful: the operator has changed the initial
-# admin password and may have enabled a second factor, so "log in with the
-# initial credentials" cannot be the success criterion of an upgrade.  What the
-# probe must prove is that the frontend TLS proxy reaches a healthy backend auth
-# endpoint: 200 (token or second-factor challenge) and the credential-policy
-# answers 401/403/423/429 all show that, while 5xx, 404, TLS or connection
-# errors still fail the upgrade.  A fresh install keeps the strict check
-# (install.sh calls verify_initial_admin_login_via_frontend directly).
+# Carry an operator-managed frontend site, but use the new signed template
+# if the previous site's bytes still match its packaged default. A legacy
+# release has no baseline: preserve an existing differing local site.
+preserve_assessment_frontend_site() {
+  is_assessment_runtime || return 0
+  local current="$1" staged="$2" relative=config/nginx/security-health.conf
+  if [[ "$(basename "$current")" == v1 && -f "$current/../$relative" ]]; then
+    current="$(cd "$current/.." && pwd -P)" || return 1
+  fi
+  local source="$current/$relative" target="$staged/$relative" baseline
+  [[ -e "$source" || -L "$source" ]] || return 0
+  [[ -f "$source" && ! -L "$source" && -f "$target" && ! -L "$target" ]] || return 1
+  if [[ -e "$source.sha256" || -L "$source.sha256" ]]; then
+    [[ -f "$source.sha256" && ! -L "$source.sha256" ]] || return 1
+    baseline="$(<"$source.sha256")"
+    [[ "$baseline" =~ ^[0-9a-f]{64}$ ]] || return 1
+    local source_digest
+    read -r source_digest _ < <(sha256sum -- "$source") || return 1
+    if [[ "$baseline" == "$source_digest" ]]; then return 0; fi
+  fi
+  if cmp -s -- "$source" "$target"; then return 0; fi
+  cp -p -- "$source" "$target" || return 1
+  if [[ -d "$staged/v1" && ! -L "$staged/v1" ]]; then
+    mkdir -p -- "$staged/v1/config/nginx" || return 1
+    cp -p -- "$target" "$staged/v1/$relative" || return 1
+    if [[ -f "$target.sha256" ]]; then cp -p -- "$target.sha256" "$staged/v1/$relative.sha256" || return 1; fi
+  fi
+}
+
+# Validate the deployed auth route over TLS with an intentionally incomplete
+# request. It exercises the real API validation without a credential attempt
+# against an operator's account. Fresh installs still check the initial admin.
 verify_admin_login_for_upgrade() {
   if ! is_assessment_runtime; then
     verify_initial_admin_login_via_frontend
     return $?
   fi
+  local ca_cert="${NEOSECRA_FRONTEND_CA_CERT:-${V1_ROOT}/config/tls/server.crt}"
+  if [[ "$ca_cert" != /* || "$ca_cert" == *:* || ! -s "$ca_cert" || ! -r "$ca_cert" ]]; then
+    err "Frontend authentication probe requires a readable TLS trust certificate"
+    return 1
+  fi
   log "Verifying the authentication endpoint through the frontend API proxy..."
-  if run_compose run --rm --no-deps -T backend python - <<'PY' >/dev/null
+  if run_compose run --rm --no-deps -T --volume "$ca_cert:/tmp/neosecra-frontend-probe-ca.crt:ro" backend python - <<'PY' >/dev/null
 import json
 import ssl
 import sys
 import urllib.error
 import urllib.request
 
-from app.config import settings
-
-payload = json.dumps({
-    "email": settings.first_admin_email,
-    "password": settings.first_admin_password,
-}).encode()
 request = urllib.request.Request(
     "https://frontend/api/v1/auth/login",
-    data=payload,
+    data=b"{}",
     headers={"Content-Type": "application/json"},
     method="POST",
 )
 try:
-    ctx = ssl.create_default_context(cafile="/app/tls/server.crt")
+    ctx = ssl.create_default_context(cafile="/tmp/neosecra-frontend-probe-ca.crt")
     with urllib.request.urlopen(request, timeout=10, context=ctx) as response:
-        status = response.getcode()
-        body = response.read(8192)
+        status = response.status
+        body = b""
 except urllib.error.HTTPError as exc:
     status = exc.code
-    body = b""
+    body = exc.read(8192) if status == 422 else b""
 except Exception as exc:
     print(f"authentication endpoint request failed: {type(exc).__name__}", file=sys.stderr)
     sys.exit(1)
 
-if status in (401, 403, 423, 429):
-    sys.exit(0)  # reachable; the operator's own credential policy answered
-if status != 200:
-    print(f"authentication endpoint returned HTTP {status}", file=sys.stderr)
-    sys.exit(1)
 try:
-    json.loads(body.decode())
-except Exception:
-    print("authentication endpoint returned invalid JSON", file=sys.stderr)
+    errors = json.loads(body)["detail"] if status == 422 else []
+    fields = {tuple(error["loc"]) for error in errors if error.get("type") == "missing"}
+except (TypeError, KeyError, AttributeError, ValueError):
+    fields = set()
+if not {("body", "email"), ("body", "password")} <= fields:
+    print(f"authentication endpoint did not return the expected validation response (HTTP {status})", file=sys.stderr)
     sys.exit(1)
 PY
   then

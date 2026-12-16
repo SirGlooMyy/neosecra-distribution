@@ -11,8 +11,8 @@
 #
 #   * the SIGNED package of the running version is verified (SHA-256 + Minisign)
 #     and extracted into releases/<version> (its own scripts, compose, manifest),
-#   * the installation's environment file, TLS material and image pins are carried
-#     over (secret values are copied, never printed),
+#   * the installation's environment file, frontend configuration, TLS material
+#     and image pins are carried over (secret values are copied, never printed),
 #   * state/installed-version, state/active-release and the current/previous
 #     symlinks are switched; everything needed to undo this is recorded first.
 #
@@ -45,6 +45,7 @@ V1_ROOT="$(cd "${ADOPT_SCRIPT_DIR}/.." && pwd)"
 source "${V1_ROOT}/lib/common.sh"
 source "${V1_ROOT}/lib/state.sh"
 source "${V1_ROOT}/agent/artifact-verifier.sh"
+source "${V1_ROOT}/lib/assessment_upgrade.sh"
 set -Eeuo pipefail
 
 ADOPT_STATE_DIR="${STATE_DIR}/adopt"
@@ -237,6 +238,8 @@ if [[ -d "${CURRENT_LINK}/config/tls" ]]; then
   mkdir -p "${STAGING}/config"
   cp -a "${CURRENT_LINK}/config/tls" "${STAGING}/config/tls"
 fi
+preserve_assessment_frontend_site "$CURRENT_LINK" "$STAGING" ||
+  die "Could not preserve the Assessment frontend site during adoption" 4
 
 # Edit the staged env file only (values are never printed).
 ENV_FILE="${STAGING}/.env.v1"

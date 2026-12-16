@@ -1,3 +1,18 @@
+## 16 Aralık 2026 · İzole POC geçişi tamamlandı
+
+1. DONE | 1.3.95 → 1.3.96 ve imzalı geri alma, POC sunucusunda ayrı Docker projesinde exit 0. Kamuya açık POC 1.3.95, veritabanı bağlı.
+2. Files | Distribution ortak ortam yazımı, Assessment servis seçimi, yükseltme kilidi ve geri alma imza doğrulayıcısı. Ayrıntılar fix-log ve known-errors kayıtlarında.
+3. Checks | 13:48:35 UTC, altı imaj özeti, 82 RLS tablosu, şifreli yedekten ayrı PostgreSQL 15 restore, TLS, şema ve mevcut test hesabı girişi geçti.
+4. Commit | Aday commit edilmedi. Taban `47150238fc0eb9eccabbd81a0f9a0d2fcd0845db`, imaj kaynağı `40ef3427bfd6859a0b367cd0391e3eff3d24386c`.
+5. Next | Yeni sürüm numarasıyla kanonik imza ve gerçek POC Güncelleme Merkezi kabulü. Test sertifikası ve anahtarı yalnız izole ortamda.
+
+## 16 Aralık 2026 · Assessment müşteri yükseltmesi için kalıcı Distribution adayı
+
+- Dal codex/assessment-customer-upgrade, taban 47150238fc0eb9eccabbd81a0f9a0d2fcd0845db. Assessment 1.3.96 uygulama tabanı 40ef3427bfd6859a0b367cd0391e3eff3d24386c. Aday, imzalı pakette RLS kapsamı ve satır kontrolü yapan yedek yardımcısını zorunlu taşır. Sadece PostgreSQL canlıyken kurulu backend imajını tek kullanımlık konteynerle çalıştırır. Host yedek ve age/geri alma şartları korunur.
+- Sürüm geçişinde özel Nginx sitesi ve TLS dosyaları taşınır. İmzalı varsayılanın özeti, değiştirilmemiş şablonu yeni sürümden almayı sağlar. Yeni Nginx imajı migration öncesi config testi yapar. Assessment yükseltmesinde başlangıç yöneticisi yeniden etkinleştirilmez ve parola denemesi yapılmaz. TLS güveniyle doğrulanan 422 alan yanıtı auth denetimidir. Caddy origin ve public dosyalarında bulunmayan arşiv no-store, mevcut arşiv immutable.
+- Linux Distribution 221 başarılı, 3 atlandı. Assessment db_backup 75 başarılı. İzole PostgreSQL 15 üzerinde kapalı backend'le tek kullanımlık imajdan şifreli yedek ve ayrı non-superuser restore geçti. İki sentetik kiracı ve restore sonrası FORCE RLS doğrulandı. Gerçek Nginx/TLS ve Assessment auth yönlendiricisi provası, iki Caddy profili, geliştirici anahtarlı test paketi imza/çıkarma, Bash ve diff kontrolü geçti.
+- OpenCode NVIDIA Nemotron ve Evren DeepSeek sentetik sözleşmeyi değerlendirdi. Bağımsız kontrol eski kaynak ajana geçişi, proxy koruma ve auth 422 senaryosunu teyit etti. Canlı POC 1.3.95 sağlıklı. 1.3.96 yayını yerinde. Müşteri kabulünde Distribution hattının uzlaştırılması, imzalı güncelleyici geçişi, normal UI ile müdahalesiz kurulum ve imzalı geri dönüş kanıtı açık.
+
 ## 2026-12-16 — Assessment yükseltme yedeği disk koruması
 
 - Taban 7b1c3ffa8647bac6b10861e73e5f4d00e334b24a, dal codex/assessment-backup-retention. Assessment 1.3.95 Kararlı imzalı yayımlandı. POC 1.3.94 aynı kanalda 1.3.95'i görüyor.

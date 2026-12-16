@@ -1,3 +1,22 @@
+## 16 Aralık 2026 · Assessment sürüm uzlaştırmasında özel frontend koruması
+
+- Canlı 1.3.96 POC kurtarmasında eski TLS dosyalarına ek olarak özel Nginx sitesinin yeniden eklenmesi gerekiyordu. `deployment/v1/upgrade/adopt-release.sh` artık yükseltmeyle aynı site koruma işlevini kullanıyor.
+- `tests/test_assessment_adopt.py` eski sürümün özel sitesinin imzalı hedefe taşındığını doğruluyor. Adopt/TLS/servis seçimi 8 odaklı test geçti. Kaynak taban `47150238fc0eb9eccabbd81a0f9a0d2fcd0845db`. Commit, pin ve kanonik imza açık.
+
+## 16 Aralık 2026 · Assessment izole POC güncelleme ve geri alma
+
+- Host ajanı 1.3.95 → 1.3.96 ve imzalı ters geçişi ayrı POC Docker projesinde exit 0 ile tamamladı. PostgreSQL 15 için 82 RLS tablosu, şifreli yedek, ayrı geri yükleme, özel Nginx/TLS, şema ve sentetik kayıt doğrulandı. İlk başarılı geçiş 13:36:11 UTC, geri alma 13:41:13 UTC.
+- `common.sh` ortamı aynı dizinde atomik yazıyor. `upgrade.sh` kilidi ajana bırakıyor. `verify_rollback_auth.py` tam Minisign belgesini doğruluyor. `assessment_upgrade.sh` Compose servis listesini tam alıyor ve listeleme hatasını yükseltme hatası yapıyor. Eski betikte farklı dosya sistemi için EXDEV ve erken kapanan pipe için SIGPIPE üretildi.
+- Windows odaklı Compose/Minisign 4 başarılı, 1 Linux testi atlandı. Linux POC'ta karşılığı, ayrı dosya sistemleriyle regresyon provasında geçti. Evren 2 DeepSeek Flash sentetik doğrulama listesi döndürdü. Kaynak taban `47150238fc0eb9eccabbd81a0f9a0d2fcd0845db`. Değişiklikler commit edilmedi.
+- Son paket `6bf3c0ed72a736b4a0a7e200bacc2af3f46855f9786275a858659b119615ee7f`. İmzalı geri alma 13:47:19 UTC, son yükseltme 13:48:35 UTC. Altı imaj, ön yedekten ayrı PostgreSQL restore, özel TLS ve önceki parolayla giriş 200 geçti. Kamuya açık POC 1.3.95. Sıradaki adım benzersiz sürümle kanonik imza ve gerçek UI kabulü.
+
+## 16 Aralık 2026 · Assessment müşteri yükseltmesi için kalıcı Distribution adayı
+
+- Dal codex/assessment-customer-upgrade, taban 47150238fc0eb9eccabbd81a0f9a0d2fcd0845db. Assessment 1.3.96 uygulama tabanı 40ef3427bfd6859a0b367cd0391e3eff3d24386c. Aday, imzalı pakette RLS kapsamı ve satır kontrolü yapan yedek yardımcısını zorunlu taşır. Sadece PostgreSQL canlıyken kurulu backend imajını tek kullanımlık konteynerle çalıştırır. Host yedek ve age/geri alma şartları korunur.
+- Sürüm geçişinde özel Nginx sitesi ve TLS dosyaları taşınır. İmzalı varsayılanın özeti, değiştirilmemiş şablonu yeni sürümden almayı sağlar. Yeni Nginx imajı migration öncesi config testi yapar. Assessment yükseltmesinde başlangıç yöneticisi yeniden etkinleştirilmez ve parola denemesi yapılmaz. TLS güveniyle doğrulanan 422 alan yanıtı auth denetimidir. Caddy origin ve public dosyalarında bulunmayan arşiv no-store, mevcut arşiv immutable.
+- Linux Distribution 221 başarılı, 3 atlandı. Assessment db_backup 75 başarılı. İzole PostgreSQL 15 üzerinde kapalı backend'le tek kullanımlık imajdan şifreli yedek ve ayrı non-superuser restore geçti. İki sentetik kiracı ve restore sonrası FORCE RLS doğrulandı. Gerçek Nginx/TLS ve Assessment auth yönlendiricisi provası, iki Caddy profili, geliştirici anahtarlı test paketi imza/çıkarma, Bash ve diff kontrolü geçti.
+- OpenCode NVIDIA Nemotron ve Evren DeepSeek sentetik sözleşmeyi değerlendirdi. Bağımsız kontrol eski kaynak ajana geçişi, proxy koruma ve auth 422 senaryosunu teyit etti. Canlı POC 1.3.95 sağlıklı. 1.3.96 yayını yerinde. Müşteri kabulünde Distribution hattının uzlaştırılması, imzalı güncelleyici geçişi, normal UI ile müdahalesiz kurulum ve imzalı geri dönüş kanıtı açık.
+
 ## 2026-12-16T11:39+03:00 · Assessment yükseltme yedeği disk alanı ve saklama
 
 - Eski yükseltme sadece kurulum dosya sisteminde 1024 MiB sabit alan ölçüyordu. Yedek mount ayrı olabiliyor ve yükseltme yedekleri için yaş/adet temizliği yoktu. POC'ta 50 üst klasör ve 112 GB boş alan gözlendi.

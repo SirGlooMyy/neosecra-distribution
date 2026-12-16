@@ -39,6 +39,41 @@ def write(path, content):
     path.chmod(0o755)
 
 
+def test_rollback_authorization_accepts_a_complete_minisign_document(tmp_path):
+    minisign = shutil.which("minisign")
+    if minisign is None:
+        pytest.skip("requires the real minisign binary")
+    public, private = tmp_path / "fixture.pub", tmp_path / "fixture.key"
+    subprocess.run([minisign, "-G", "-W", "-p", str(public), "-s", str(private)], check=True)
+    auth = {
+        "rollback_to": "1.3.95",
+        "product": "assessment",
+        "channel": "assessment-stable",
+        "edition": "standard",
+        "nonce": "poc-rollback-fixture",
+        "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+    }
+    payload = tmp_path / "payload.json"
+    payload.write_text(json.dumps(auth, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+    signature = tmp_path / "payload.minisig"
+    subprocess.run([minisign, "-S", "-m", str(payload), "-s", str(private), "-x", str(signature)], check=True)
+    auth["signatures"] = {"minisign_signature": signature.read_text(encoding="utf-8")}
+    authorization = tmp_path / "authorization.json"
+    command = [sys.executable, str(V1 / "upgrade/verify_rollback_auth.py"), str(authorization), "1.3.95"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("NEOSECRA_", "EXPECTED_ROLLBACK_"))}
+    env["NEOSECRA_SIGNATURE_PUBKEY"] = str(public)
+
+    authorization.write_text(json.dumps(auth), encoding="utf-8")
+    result = subprocess.run(command, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+    auth["nonce"] = "unverified-change-fixture"
+    authorization.write_text(json.dumps(auth), encoding="utf-8")
+    result = subprocess.run(command, env=env, capture_output=True, text=True)
+    assert result.returncode == 4, result.stderr
+    assert "Invalid rollback authorization signature" in result.stderr
+
+
 def manifest(policy):
     data = {"version": "1.0.0"}
     if policy == "none":
@@ -81,6 +116,9 @@ def sandbox(tmp_path, monkeypatch):
     return PolicySandbox(tmp_path, str(bash))
 
 
+VERIFIED_DUMP_CALL = " --entrypoint python3 backend -"
+
+
 class PolicySandbox:
     def __init__(self, root, bash):
         self.root, self.bash = root, bash
@@ -95,7 +133,7 @@ class PolicySandbox:
             "upgrade/rollback.sh", "upgrade/upgrade.sh", "upgrade/verify_rollback_auth.py",
             "upgrade/secure_extract.py", "lib/common.sh", "lib/state.sh",
             "lib/manifest.sh", "lib/docker.sh", "agent/artifact-verifier.sh",
-            "agent/update-agent.sh", "backup/backup.sh",
+            "agent/update-agent.sh", "backup/backup.sh", "backup/assessment_verified_dump.py",
         ):
             write(self.tree / relative, (V1 / relative).read_text(encoding="utf-8"))
         if os.name == "nt":
@@ -161,7 +199,8 @@ case " $* " in
     printf '%s\n' "$count" > "$count_file"
     if [[ "${TEST_PG_READY_HANG:-0}" == 1 ]]; then /usr/bin/sleep 10; fi
     [[ "${TEST_PG_READY_EXIT:-0}" == 0 && "$count" -ge "${TEST_PG_READY_AFTER:-1}" ]] ;;
-  *" pg_dump "*)
+  *" --entrypoint python3 backend - "*|*" pg_dump "*)
+    cat >/dev/null
     [[ "${TEST_PG_DUMP_EXIT:-0}" == 0 ]] || exit "$TEST_PG_DUMP_EXIT"
     [[ "${TEST_PG_DUMP_EMPTY:-0}" == 1 ]] || echo 'SELECT 1;' ;;
   *" psql "*) "$TEST_FAKE_BIN/psql" "$@" ;;
@@ -444,7 +483,7 @@ def test_backup_restore_dispatches_safety_backup_and_sql_without_pointer_metadat
     assert "unbound variable" not in result.stderr
     calls = sandbox.calls()
     assert "backup:--target" in calls
-    assert " pg_dump " in calls
+    assert VERIFIED_DUMP_CALL in calls
     assert calls.count(" psql ") == 2
     sql = (sandbox.root / "psql-input.log").read_text()
     assert "DROP SCHEMA" in sql and "SELECT 1;" in sql
@@ -511,7 +550,7 @@ def test_stopped_stack_starts_current_database_then_backs_up_and_restores(sandbo
     restored = calls.index(" psql ")
     assert start < ready < invoked < completed < stopped < restored
     assert calls[:invoked].count(" pg_isready ") == 2
-    assert calls.count(" pg_dump ") == 1
+    assert calls.count(VERIFIED_DUMP_CALL) == 1
     startup = next(line for line in calls.splitlines() if " up -d postgres" in line)
     assert f"--project-directory {shell_path(sandbox.tree)} " in startup
     assert f"-f {shell_path(sandbox.tree / 'docker-compose.v1.yml')} " in startup
@@ -587,7 +626,7 @@ def test_safety_backup_cannot_be_skipped_or_plaintext(sandbox, running, encrypte
     result = sandbox.rollback()
     assert result.returncode == 0, result.stdout + result.stderr
     calls = sandbox.calls()
-    assert calls.index("backup-invoked:--target") < calls.index(" pg_dump ")
+    assert calls.index("backup-invoked:--target") < calls.index(VERIFIED_DUMP_CALL)
     assert calls.index("backup:--target") < calls.index(" stop") < calls.index(" psql ")
     safety = list((sandbox.install / "backups").glob("*-pre-rollback-2.0.0"))
     assert len(safety) == 1

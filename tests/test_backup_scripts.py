@@ -104,9 +104,14 @@ done
 sub="${1:-}"; shift || true
 case "$sub" in
   ps) echo cid123 ;;
-  exec)
+  exec|run)
     all="$*"
     case "$all" in
+      *"--entrypoint python3 backend -"*)
+        cat > /dev/null
+        printf '%s\n' 'SELECT totp_secret_marker_7731;'
+        if [ "${FAKE_VERIFIED_DUMP_MODE:-ok}" = fail ]; then exit 12; fi
+        ;;
       *pg_dump*) pg_dump $all; exit $? ;;
       *pg_restore*) cat > "${FAKE_RESTORE_OUT:?}" ;;
       *) cat > /dev/null ;;
@@ -482,6 +487,7 @@ class V1:
                          (WRAP_RESTORE, self.root / "backup" / "restore.sh")):
             dst.write_bytes(src.read_bytes().replace(b"\r\n", b"\n"))
             dst.chmod(0o755)
+        shutil.copyfile(V1_DIR / "backup" / "assessment_verified_dump.py", v1 / "backup" / "assessment_verified_dump.py")
         (v1 / "VERSION").write_text("1.2.3\n")
         (v1 / "release-manifest.yaml").write_text("version: 1.2.3\n")
         (v1 / "docker-compose.v1.yml").write_text("services: {}\n")
@@ -543,7 +549,7 @@ def test_v1_plaintext_exception(v1: V1):
 
 
 def test_v1_stream_failure_leaves_nothing(v1: V1):
-    r = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT, FAKE_PG_DUMP_MODE="fail")
+    r = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT, FAKE_VERIFIED_DUMP_MODE="fail")
     assert r.returncode != 0
     assert [p for p in v1.files() if p.is_file()] == []
 
@@ -564,6 +570,36 @@ def test_v1_guard_failure_removes_only_the_current_partial(v1: V1):
     assert prior_backup.read_bytes() == b"retained backup"
     v1.make_encrypted()
     assert (v1.target / "MANIFEST").is_file()
+
+
+@pytest.mark.parametrize("mode", ["ok", "fail"])
+def test_v1_assessment_verified_dump_stream_never_falls_back(v1: V1, mode):
+    result = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT, FAKE_VERIFIED_DUMP_MODE=mode)
+    assert "--entrypoint python3 backend -" in v1.e.calls(), result.stdout + result.stderr
+    assert "pg_dump" not in v1.e.calls()
+    if mode == "fail":
+        assert result.returncode == 12
+        assert v1.files() == []
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (v1.target / "MANIFEST").is_file()
+
+
+
+def test_v1_non_assessment_keeps_postgres_dump(v1: V1):
+    result = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT, NEOSECRA_PRODUCT="another-product")
+    assert result.returncode == 0, result.stderr
+    assert "postgres pg_dump" in v1.e.calls()
+    assert "--entrypoint python3 backend -" not in v1.e.calls()
+
+
+def test_v1_assessment_missing_helper_refuses_incomplete_backup(v1: V1):
+    (v1.v1 / "backup" / "assessment_verified_dump.py").unlink()
+    result = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT)
+    assert result.returncode == 12
+    assert "postgres pg_dump" not in v1.e.calls()
+    assert not v1.files()
+
 
 
 def test_v1_missing_env_refused_and_cleaned(v1: V1):

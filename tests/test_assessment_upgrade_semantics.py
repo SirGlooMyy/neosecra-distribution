@@ -36,7 +36,7 @@ case "$1" in
   compose)
     case " $* " in
       *" version "*) exit 0 ;;
-      *" config --services "*) tr ' ' '\n' <<< "${FAKE_SERVICES:-}"; exit 0 ;;
+      *" config --services "*) tr ' ' '\n' <<< "${FAKE_SERVICES:-}"; exit "${FAKE_CONFIG_RC:-0}" ;;
       *" exec "*) exit "${FAKE_EXEC_RC:-0}" ;;
     esac ;;
 esac
@@ -106,6 +106,19 @@ def harness(tmp_path, monkeypatch):
 
 def compose_calls(harness):
     return [line for line in harness.calls() if line.startswith('compose ')]
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='The host runtime requires Linux directory fsync')
+def test_upgrade_environment_updates_stage_next_to_destination(harness):
+    result = harness.run(
+        'upsert_env_value POSTGRES_USER updated && upsert_env_value NEOSECRA_VERSION 1.3.96',
+        TMPDIR=posix(harness.tmp / 'unavailable-global-tmp'),
+    )
+    assert result.returncode == 0, result.stderr
+    assert (harness.tree / '.env.v1').read_text(encoding='utf-8') == (
+        'POSTGRES_USER=updated\nNEOSECRA_VERSION=1.3.96\n'
+    )
+    assert not list(harness.tree.glob('.env-update.*'))
 
 
 # --- DAST overlay in every compose invocation ----------------------------------------
@@ -190,6 +203,7 @@ def test_migration_runs_with_the_new_image_before_any_service_switch():
         'bash "${V1_ROOT}/backup/backup.sh"',      # backup before anything changes
         'pin_channel_image_refs\n',                # digests from the signed channel entry
         'enforce_image_security 1',                # pulled/loaded and digest-checked
+        'run_compose run --rm --no-deps -T --entrypoint nginx frontend -t',
         'run_compose up -d postgres redis',
         'run_compose run --rm backend alembic upgrade head',
         'if ! switch_application_services; then',  # the first time an application service is replaced
@@ -233,6 +247,12 @@ def test_assessment_switch_without_dast_touches_no_scanner_service(harness):
     assert harness.run('switch_application_services', FAKE_SERVICES='postgres redis backend worker beat frontend').returncode == 0
     ups = [c for c in compose_calls(harness) if ' up ' in c]
     assert len(ups) == 1 and ups[0].endswith('up -d --force-recreate backend worker beat frontend')
+
+
+def test_assessment_switch_refuses_an_incomplete_service_listing(harness):
+    result = harness.run('switch_application_services', FAKE_SERVICES='backend worker frontend', FAKE_CONFIG_RC='1')
+    assert result.returncode == 1
+    assert not any(' up ' in command for command in compose_calls(harness))
 
 
 def test_other_products_keep_the_historic_switch_command(harness):
@@ -293,7 +313,67 @@ def test_the_lookup_is_self_contained_in_enforce_image_security():
     assert body.count('local_image_digest "$image_ref" "$expected_digest"') == 2
 
 
+
+@pytest.mark.parametrize("legacy,custom", [(False, False), (False, True), (True, True)])
+def test_frontend_site_carry_distinguishes_custom_config_from_signed_defaults(harness, legacy, custom):
+    old_site = harness.tree / "config" / "nginx" / "security-health.conf"
+    old_site.parent.mkdir(parents=True)
+    original = b"previous signed site\n"
+    custom_site = b"customer site with Origin CA\n"
+    old_site.write_bytes(custom_site if custom else original)
+    if not legacy:
+        old_site.with_suffix(".conf.sha256").write_text(hashlib.sha256(original).hexdigest() + "\n")
+
+    target = harness.tmp / "target"
+    site = target / "config" / "nginx" / "security-health.conf"
+    site.parent.mkdir(parents=True)
+    new_template = b"new signed site\n"
+    site.write_bytes(new_template)
+    new_baseline = hashlib.sha256(new_template).hexdigest()
+    site.with_suffix(".conf.sha256").write_text(new_baseline + "\n")
+
+    result = harness.run(f'preserve_assessment_frontend_site "$V1_ROOT" "{posix(target)}"')
+    assert result.returncode == 0, result.stderr
+    assert site.read_bytes() == (custom_site if custom else new_template)
+    assert site.with_suffix(".conf.sha256").read_text().strip() == new_baseline
+
+
+def test_frontend_site_carry_rejects_unreadable_baseline(harness):
+    old_site = harness.tree / "config" / "nginx" / "security-health.conf"
+    old_site.parent.mkdir(parents=True)
+    old_site.write_text("custom site\n")
+    old_site.with_suffix(".conf.sha256").write_text("bad manifest hash\n")
+    target = harness.tmp / "target"
+    new_site = target / "config" / "nginx" / "security-health.conf"
+    new_site.parent.mkdir(parents=True)
+    new_site.write_text("signed site\n")
+
+    result = harness.run(f'preserve_assessment_frontend_site "$V1_ROOT" "{posix(target)}"')
+    assert result.returncode != 0
+    assert new_site.read_text() == "signed site\n"
+
+
 # --- upgrade-time authentication probe ------------------------------------------------------
+
+def test_assessment_probe_mounts_the_frontend_trust_certificate_read_only(harness):
+    cert = harness.tree / 'config' / 'tls' / 'server.crt'
+    cert.parent.mkdir(parents=True)
+    cert.write_text('test certificate\n', encoding='utf-8')
+
+    result = harness.run('verify_admin_login_for_upgrade')
+
+    assert result.returncode == 0, result.stderr
+    assert any(f'--volume {posix(cert)}:/tmp/neosecra-frontend-probe-ca.crt:ro backend python -' in call
+               for call in compose_calls(harness))
+
+
+def test_assessment_probe_refuses_to_start_without_the_trust_certificate(harness):
+    result = harness.run('verify_admin_login_for_upgrade')
+
+    assert result.returncode != 0
+    assert 'requires a readable TLS trust certificate' in result.stderr
+    assert not compose_calls(harness)
+
 
 def probe_source():
     text = (V1 / 'lib/assessment_upgrade.sh').read_text(encoding='utf-8')
@@ -301,13 +381,10 @@ def probe_source():
 
 
 def run_probe(tmp_path, outcome):
-    """Run the embedded probe with a fake settings module and a scripted urlopen."""
+    """Run the embedded probe with a scripted TLS client."""
     runner = tmp_path / 'probe_runner.py'
     runner.write_text(
-        'import sys, types, urllib.error, urllib.request, io\n'
-        'settings = types.SimpleNamespace(first_admin_email="a@b", first_admin_password="x")\n'
-        'app = types.ModuleType("app"); config = types.ModuleType("app.config"); config.settings = settings\n'
-        'sys.modules.update({"app": app, "app.config": config})\n'
+        'import sys, urllib.error, urllib.request, io\n'
         'import ssl\n'
         'ssl.create_default_context = lambda cafile=None: None\n'
         'outcome = %r\n'
@@ -317,8 +394,9 @@ def run_probe(tmp_path, outcome):
         '    def __enter__(self): return self\n'
         '    def __exit__(self, *a): return False\n'
         'def urlopen(request, timeout=0, context=None):\n'
+        '    assert request.data == b"{}"\n'
         '    if outcome == "conn": raise OSError("refused")\n'
-        '    if isinstance(outcome, tuple) and outcome[0] == "http": raise urllib.error.HTTPError("u", outcome[1], "m", {}, None)\n'
+        '    if outcome[0] == "http": raise urllib.error.HTTPError("u", outcome[1], "m", {}, io.BytesIO(outcome[2]))\n'
         '    return Response(*outcome)\n'
         'urllib.request.urlopen = urlopen\n'
         'exec(compile(open(sys.argv[1], encoding="utf-8").read(), "probe", "exec"))\n' % (outcome,), encoding='utf-8')
@@ -327,17 +405,29 @@ def run_probe(tmp_path, outcome):
     return subprocess.run([PYTHON, str(runner), str(source)], capture_output=True, text=True).returncode
 
 
-@pytest.mark.parametrize('outcome,expected_ok', [
-    ((200, b'{"access_token": "t"}'), True),
-    ((200, b'{"otp_required": true}'), True),   # second factor enabled by the operator
-    (('http', 401), True),                      # operator changed the initial password
-    (('http', 403), True), (('http', 423), True), (('http', 429), True),
-    ((200, b'not json'), False),
-    (('http', 404), False), (('http', 500), False), (('http', 502), False), (('http', 503), False),
-    ('conn', False),
+@pytest.mark.parametrize('status,body,expected_ok', [
+    (422, b'{"detail":[{"type":"missing","loc":["body","email"]},{"type":"missing","loc":["body","password"]}]}', True),
+    (422, b'{"detail":[{"type":"missing","loc":["body","email"]}]}', False),
+    (422, b'{"detail":[{}]}', False),
+    (422, b'not json', False),
+    (200, b'{"access_token":"unexpected"}', False),
+    (401, b'{}', False),
+    (429, b'{}', False),
+    (404, b'{}', False),
+    (500, b'{}', False),
+    (502, b'{}', False),
+    (None, None, False),
 ])
-def test_upgrade_probe_accepts_policy_answers_and_rejects_a_broken_proxy(tmp_path, outcome, expected_ok):
+def test_upgrade_probe_accepts_only_the_auth_route_validation_response(tmp_path, status, body, expected_ok):
+    outcome = 'conn' if status is None else (('http', status, body) if status >= 400 else (status, body))
     assert (run_probe(tmp_path, outcome) == 0) is expected_ok
+
+
+
+def test_existing_assessment_admin_state_is_not_resynchronized_on_upgrade():
+    text = upgrade_text()
+    assert ('if ! type -t is_assessment_runtime >/dev/null || ! is_assessment_runtime; then\n'
+            '  sync_initial_admin_credentials') in text
 
 
 def test_fresh_install_login_check_stays_strict():

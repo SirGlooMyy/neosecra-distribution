@@ -124,12 +124,23 @@ DB_PART="${TARGET}/${DB_NAME_OUT}.partial"
 CFG_PART="${TARGET}/${CFG_NAME_OUT}.partial"
 PARTIALS+=("$DB_PART" "$CFG_PART")
 
-# --- Database dump: streamed pg_dump | gzip | age -> .partial ---
-if stack_is_running; then
+# Verify the source database directly and capture all Compose output. A
+# short-circuiting grep can close the pipe before Compose has finished writing.
+dump_database() {
+  case "${PRODUCT,,}" in
+    assessment|neosecra-security-health|security-health)
+      run_compose run --rm --no-deps -T --pull never --entrypoint python3 backend - < "${V1_ROOT}/backup/assessment_verified_dump.py" ;;
+    *)
+      run_compose exec -T postgres pg_dump -U "$PGUSER" -d "$PGDB" 2>/dev/null ;;
+  esac
+}
+
+# Snapshot only a running source. A failed verified dump never falls back.
+if postgres="$(run_compose ps --status running -q postgres)" && [[ -n "$postgres" ]]; then
   PGUSER=$(env_value POSTGRES_USER neosecra)
   PGDB=$(env_value POSTGRES_DB neosecra_assessment)
   : > "$DB_PART"; chmod 0600 "$DB_PART"
-  if run_compose exec -T postgres pg_dump -U "$PGUSER" -d "$PGDB" 2>/dev/null \
+  if dump_database \
       | require_nonempty_stream | gzip -c | encrypt_stream | write_backup_stream > "$DB_PART"; then
     [[ -s "$DB_PART" ]] || die "pg_dump output is empty — refusing incomplete backup" 12
     ok "pg_dump: $(du -h "$DB_PART" | cut -f1)"
