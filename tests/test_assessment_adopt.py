@@ -74,6 +74,7 @@ def build_package(tmp_path, version=PACKAGE_VERSION):
         write(product / 'deployment/dast' / name, '#!/bin/sh\n')
     write(product / 'backend/alembic/versions/001_first.py', 'revision = "001_first"\ndown_revision = None\n')
     write(product / 'backend/alembic/versions/002_second.py', 'revision = "002_second"\ndown_revision = "001_first"\n')
+    write(product / 'backend/app/shared/db_backup.py', '# standalone signed backup verifier\n')
     lock = tmp_path / 'images.lock'
     lock.write_text(lock_for(version), encoding='utf-8', newline='\n')
     archive = tmp_path / ('distribution-%s.tar.gz' % version)

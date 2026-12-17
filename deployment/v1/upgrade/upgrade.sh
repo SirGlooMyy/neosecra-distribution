@@ -976,7 +976,7 @@ else
   else
     mkdir -p "$BACKUP_TARGET"
   fi
-  if ! ASSESSMENT_BACKUP_SPACE_GUARD="$BACKUP_SPACE_GUARD" bash "${V1_ROOT}/backup/backup.sh" --target "$BACKUP_TARGET"; then
+  if ! ASSESSMENT_BACKUP_SOURCE_CURRENT=1 ASSESSMENT_BACKUP_SPACE_GUARD="$BACKUP_SPACE_GUARD" bash "${V1_ROOT}/backup/backup.sh" --target "$BACKUP_TARGET"; then
     if [[ "$BACKUP_SPACE_GUARD" -eq 1 ]]; then rmdir -- "$BACKUP_TARGET" 2>/dev/null || true; fi
     die "Pre-upgrade backup failed; refusing upgrade" 12
   fi

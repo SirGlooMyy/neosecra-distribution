@@ -28,7 +28,8 @@ BACKUP_RUNTIME_ROOT="$V1_ROOT"
 # A signed newer bootstrap may invoke this script before its release becomes
 # active. Back up the actual source Compose/env/manifest, while running the
 # verifier and retention helpers from the verified newer runtime.
-if [[ "${PRODUCT,,}" == assessment || "${PRODUCT,,}" == neosecra-security-health || "${PRODUCT,,}" == security-health ]]; then
+if [[ "${ASSESSMENT_BACKUP_SOURCE_CURRENT:-0}" == 1 ]] &&
+   [[ "${PRODUCT,,}" == assessment || "${PRODUCT,,}" == neosecra-security-health || "${PRODUCT,,}" == security-health ]]; then
   if [[ -L "$(current_symlink)" ]]; then
     source_root="$(readlink -f "$(current_symlink)")" || die "Current release cannot be resolved" 12
     release_root="$(readlink -f "$RELEASES_DIR")" || die "Release directory cannot be resolved" 12

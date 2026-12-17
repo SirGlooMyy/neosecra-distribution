@@ -614,7 +614,7 @@ def test_v1_new_bootstrap_backs_up_actual_current_release(v1: V1):
     (source / "docker-compose.v1.yml").write_text("services: {}\n")
     (source / ".env.v1").write_text("POSTGRES_USER=neosecra\nPOSTGRES_DB=neosecra_assessment\nSOURCE_MARKER=old\n")
 
-    v1.make_encrypted()
+    v1.make_encrypted(ASSESSMENT_BACKUP_SOURCE_CURRENT="1")
     config = v1.target / "neosecra-1.3.32-config.tar.gz.age"
     members = _tar_members(_unwrap(config.read_bytes()))
     assert b"SOURCE_MARKER=old" in members["env.v1"]
