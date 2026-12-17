@@ -113,6 +113,7 @@ def product(tmp_path):
     versions = root / 'backend/alembic/versions'
     write(versions / '001_first.py', 'revision = "001_first"\ndown_revision = None\n')
     write(versions / '002_second.py', 'revision: str = "002_second"\ndown_revision: str | None = "001_first"\n')
+    write(root / 'backend/app/shared/db_backup.py', '# standalone signed backup verifier\n')
     return root
 
 
@@ -189,7 +190,8 @@ def test_signed_package_includes_backup_helper_and_pristine_nginx_digest(product
         site = base + "config/nginx/security-health.conf"
         pristine_hash = release.extractfile(site + ".sha256").read().decode("ascii").strip()
         assert pristine_hash == hashlib.sha256(release.extractfile(site).read()).hexdigest()
-        assert release.getmember(base + "backup/assessment_verified_dump.py").isfile()
+        helper = release.extractfile(base + "backup/assessment_verified_dump.py").read()
+        assert helper == (product / "backend/app/shared/db_backup.py").read_bytes()
 
 
 def test_shipped_text_files_never_carry_crlf(product, lock, tmp_path):

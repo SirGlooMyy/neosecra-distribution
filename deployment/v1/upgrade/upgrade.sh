@@ -636,6 +636,10 @@ prepare_target_release() {
   # older version directly.
   verify_anti_rollback "$channel_json"
   load_channel_release_metadata "$channel_json" "$target"
+  if type -t check_assessment_upgrade_source >/dev/null 2>&1; then
+    check_assessment_upgrade_source "$CURRENT" "$CHANNEL_RELEASE_MINIMUM" ||
+      die "Assessment source upgrade compatibility check failed" 4
+  fi
   archive_url="$CHANNEL_ARCHIVE_URL"
   archive_sig_url="$CHANNEL_ARCHIVE_SIGNATURE_URL"
   expected_sha256="$CHANNEL_ARCHIVE_SHA256"
@@ -697,14 +701,23 @@ prepare_target_release() {
   # only). The env file (.env.v1) holds the install secrets; config/tls holds
   # the per-install frontend certificate. When the agent runs us from the v1
   # subtree, the files may live one level up at the release root.
-  local env_name env_src tls_src="${V1_ROOT}/config/tls"
-  env_name="$(basename "$ENV_FILE")"
-  env_src="${V1_ROOT}/${env_name}"
-  if [[ ! -f "$env_src" && "$(basename "$V1_ROOT")" == "v1" && -f "${V1_ROOT}/../${env_name}" ]]; then
-    env_src="${V1_ROOT}/../${env_name}"
+  local source_runtime="$V1_ROOT" release_root
+  if type -t is_assessment_runtime >/dev/null 2>&1 && is_assessment_runtime && [[ -L "$(current_symlink)" ]]; then
+    source_runtime="$(readlink -f "$(current_symlink)")" || die "Current release cannot be resolved" 4
+    release_root="$(readlink -f "$RELEASES_DIR")" || die "Release directory cannot be resolved" 4
+    [[ "$source_runtime" == "$release_root/"* && -d "$source_runtime" ]] || die "Current release path is unsafe" 4
+    if [[ ! -f "$source_runtime/.env.v1" && -f "$source_runtime/v1/.env.v1" ]]; then
+      source_runtime="$source_runtime/v1"
+    fi
   fi
-  if [[ ! -d "$tls_src" && "$(basename "$V1_ROOT")" == "v1" && -d "${V1_ROOT}/../config/tls" ]]; then
-    tls_src="${V1_ROOT}/../config/tls"
+  local env_name env_src tls_src="${source_runtime}/config/tls"
+  env_name="$(basename "$ENV_FILE")"
+  env_src="${source_runtime}/${env_name}"
+  if [[ ! -f "$env_src" && "$(basename "$source_runtime")" == "v1" && -f "${source_runtime}/../${env_name}" ]]; then
+    env_src="${source_runtime}/../${env_name}"
+  fi
+  if [[ ! -d "$tls_src" && "$(basename "$source_runtime")" == "v1" && -d "${source_runtime}/../config/tls" ]]; then
+    tls_src="${source_runtime}/../config/tls"
   fi
   if [[ -f "$env_src" ]]; then
     cp -a "$env_src" "${staging}/${env_name}"
@@ -729,7 +742,7 @@ prepare_target_release() {
   fi
 
   if type -t preserve_assessment_frontend_site >/dev/null 2>&1; then
-    preserve_assessment_frontend_site "$V1_ROOT" "$staging" || die "Could not preserve the Assessment frontend site" 4
+    preserve_assessment_frontend_site "$source_runtime" "$staging" || die "Could not preserve the Assessment frontend site" 4
   fi
 
   # The archive is already covered by the signed SHA-256 and minisig.  Never
@@ -815,6 +828,10 @@ if [[ $DRY -eq 1 ]]; then
   verify_channel_manifest "$CHANNEL_URL" "$CHANNEL_JSON"
   verify_anti_rollback "$CHANNEL_JSON" 0
   load_channel_release_metadata "$CHANNEL_JSON" "$TARGET"
+  if type -t check_assessment_upgrade_source >/dev/null 2>&1; then
+    check_assessment_upgrade_source "$CURRENT" "$CHANNEL_RELEASE_MINIMUM" ||
+      die "Assessment source upgrade compatibility check failed" 4
+  fi
   bash "${ORIGINAL_V1_ROOT}/install/preflight.sh" || die "Preflight failed" 10
   ok "Dry-run complete"
   exit 0

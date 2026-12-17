@@ -57,13 +57,17 @@ PRODUCT_FILES = {
     'deployment/dast/zap-start.sh': 'dast/zap-start.sh',
     'deployment/dast/log4j2.xml': 'dast/log4j2.xml',
     'deployment/dast/install-firewall.sh': 'dast/install-firewall.sh',
+    # Older backend images do not have the verified backup module. Ship its
+    # standalone implementation in the signed payload, not in the source image.
+    'backend/app/shared/db_backup.py': 'backup/assessment_verified_dump.py',
 }
 PRODUCT_TREES = {'deployment/v1/config': 'config'}
 SKIPPED_TREES = {'tls'}  # per-installation certificates are generated on the host
 # Shared runtime (relative to the Distribution checkout, under deployment/v1/).
 SHARED_DIRS = ('agent', 'upgrade', 'lib', 'install', 'backup', 'bin', 'smoke-tests', 'schemas', 'ca')
 # Hotspot-only agent files add nothing to an Assessment installation.
-SHARED_SKIP = {'agent/hotspot-updater.sh', 'agent/install-hotspot-agent.sh'}
+SHARED_SKIP = {'agent/hotspot-updater.sh', 'agent/install-hotspot-agent.sh',
+               'backup/assessment_verified_dump.py'}
 SCRIPT_CHECKSUMS = (
     'upgrade/upgrade.sh', 'install/preflight.sh', 'install/postflight.sh', 'lib/common.sh',
     'lib/manifest.sh', 'lib/state.sh', 'lib/docker.sh', 'lib/logging.sh', 'upgrade/rollback.sh',

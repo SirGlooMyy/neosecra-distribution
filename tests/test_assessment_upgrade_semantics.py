@@ -139,6 +139,22 @@ def test_overlay_file_without_the_dast_profile_is_ignored(harness):
     assert 'docker-compose.dast.yml' not in ' '.join(compose_calls(harness))
 
 
+@pytest.mark.parametrize("current,floor,schema,expected", [
+    ("1.3.27", "1.3.27", "071_report_compaction_v2", 0),
+    ("1.3.29", "1.3.27", "070_encrypt_user_secrets", 0),
+    ("1.3.27", "1.3.48", "071_report_compaction_v2", 4),
+    ("1.3.27", "1.3.27", "069_unknown", 12),
+    ("1.3.27", "1.3.27", "", 12),
+    ("1.3.97", "1.3.27", "", 0),
+])
+def test_signed_source_floor_and_legacy_schema(harness, current, floor, schema, expected):
+    body = (
+        'run_compose() { printf "%s\\n" "$SOURCE_SCHEMA"; }\n'
+        f"check_assessment_upgrade_source '{current}' '{floor}'"
+    )
+    assert harness.run(body, SOURCE_SCHEMA=schema).returncode == expected
+
+
 @pytest.mark.parametrize('profiles', ['dast', 'openvas,dast', 'dast,openvas', ' openvas , dast '])
 def test_enabled_overlay_is_part_of_every_compose_invocation(harness, profiles):
     harness.overlay()

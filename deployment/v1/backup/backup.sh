@@ -23,6 +23,26 @@ V1_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${V1_ROOT}/lib/common.sh"
 source "${V1_ROOT}/lib/state.sh"
 umask 077
+BACKUP_RUNTIME_ROOT="$V1_ROOT"
+
+# A signed newer bootstrap may invoke this script before its release becomes
+# active. Back up the actual source Compose/env/manifest, while running the
+# verifier and retention helpers from the verified newer runtime.
+if [[ "${PRODUCT,,}" == assessment || "${PRODUCT,,}" == neosecra-security-health || "${PRODUCT,,}" == security-health ]]; then
+  if [[ -L "$(current_symlink)" ]]; then
+    source_root="$(readlink -f "$(current_symlink)")" || die "Current release cannot be resolved" 12
+    release_root="$(readlink -f "$RELEASES_DIR")" || die "Release directory cannot be resolved" 12
+    [[ "$source_root" == "$release_root/"* && -d "$source_root" ]] || die "Current release path is unsafe" 12
+    if [[ ! -f "$source_root/docker-compose.v1.yml" && -f "$source_root/v1/docker-compose.v1.yml" ]]; then
+      source_root="$source_root/v1"
+    fi
+    V1_ROOT="$source_root"
+    COMPOSE_FILE="$source_root/docker-compose.v1.yml"
+    ENV_FILE="$source_root/.env.v1"
+    MANIFEST_FILE="$source_root/release-manifest.yaml"
+    VERSION_FILE="$source_root/VERSION"
+  fi
+fi
 
 usage() { cat <<'EOF'
 neosecra backup — create database and configuration backup (age-encrypted)
@@ -89,7 +109,7 @@ require_nonempty_stream() {
 encrypt_stream() { if [[ $ENCRYPT -eq 1 ]]; then age "${AGE_ARGS[@]}"; else cat; fi; }
 write_backup_stream() {
   if [[ "${ASSESSMENT_BACKUP_SPACE_GUARD:-0}" == 1 ]]; then
-    python3 "${V1_ROOT}/backup/retention.py" guard "$TARGET"
+    python3 "${BACKUP_RUNTIME_ROOT}/backup/retention.py" guard "$TARGET"
   else
     cat
   fi
@@ -129,7 +149,7 @@ PARTIALS+=("$DB_PART" "$CFG_PART")
 dump_database() {
   case "${PRODUCT,,}" in
     assessment|neosecra-security-health|security-health)
-      run_compose run --rm --no-deps -T --pull never --entrypoint python3 backend - < "${V1_ROOT}/backup/assessment_verified_dump.py" ;;
+      run_compose run --rm --no-deps -T --pull never --entrypoint python3 backend - --stream < "${BACKUP_RUNTIME_ROOT}/backup/assessment_verified_dump.py" ;;
     *)
       run_compose exec -T postgres pg_dump -U "$PGUSER" -d "$PGDB" 2>/dev/null ;;
   esac

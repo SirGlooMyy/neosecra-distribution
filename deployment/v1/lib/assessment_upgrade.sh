@@ -14,6 +14,42 @@ upgrade_product_code() {
 }
 is_assessment_runtime() { [[ "$(upgrade_product_code)" == "assessment" ]]; }
 
+# The CLI and agent must enforce the same signed version floor. Older installs
+# are accepted only for the source schema revisions covered by migration proof.
+check_assessment_upgrade_source() {
+  is_assessment_runtime || return 0
+  local current="$1" minimum="$2" mode revision
+  mode="$(python3 - "$current" "$minimum" <<'PY'
+import re
+import sys
+
+def version(value):
+    match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?", value)
+    if not match:
+        raise ValueError("invalid version")
+    return (*map(int, match.groups()[:3]), match.group(4) is None)
+
+try:
+    current = version(sys.argv[1])
+    minimum = version(sys.argv[2]) if sys.argv[2] else None
+    legacy = current < (1, 3, 48, 1)
+    if (legacy and minimum is None) or (minimum is not None and current < minimum):
+        raise ValueError("unsupported source")
+except ValueError:
+    raise SystemExit(1)
+print("legacy" if legacy else "current")
+PY
+  )" || { err "Source version is below the signed Assessment upgrade floor or has invalid metadata"; return 4; }
+  [[ "$mode" == legacy ]] || return 0
+  revision="$(run_compose exec -T postgres psql -U "$(env_value POSTGRES_USER neosecra)" \
+    -d "$(env_value POSTGRES_DB neosecra_assessment)" -At -v ON_ERROR_STOP=1 \
+    -c 'SELECT version_num FROM alembic_version')" || return 12
+  case "${revision//$'\r'/}" in
+    070_encrypt_user_secrets|071_report_compaction_v2) ;;
+    *) err "Legacy Assessment database schema is outside the verified direct upgrade path"; return 12 ;;
+  esac
+}
+
 # A named volume created by an older image can still be root-owned.
 # Keep existing schedule data and make only the scheduler volume writable.
 prepare_assessment_beat_schedule() {

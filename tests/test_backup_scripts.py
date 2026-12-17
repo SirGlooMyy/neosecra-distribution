@@ -575,7 +575,7 @@ def test_v1_guard_failure_removes_only_the_current_partial(v1: V1):
 @pytest.mark.parametrize("mode", ["ok", "fail"])
 def test_v1_assessment_verified_dump_stream_never_falls_back(v1: V1, mode):
     result = v1.backup(BACKUP_AGE_RECIPIENT=RECIPIENT, FAKE_VERIFIED_DUMP_MODE=mode)
-    assert "--entrypoint python3 backend -" in v1.e.calls(), result.stdout + result.stderr
+    assert "--entrypoint python3 backend - --stream" in v1.e.calls(), result.stdout + result.stderr
     assert "pg_dump" not in v1.e.calls()
     if mode == "fail":
         assert result.returncode == 12
@@ -599,6 +599,27 @@ def test_v1_assessment_missing_helper_refuses_incomplete_backup(v1: V1):
     assert result.returncode == 12
     assert "postgres pg_dump" not in v1.e.calls()
     assert not v1.files()
+
+
+def test_v1_new_bootstrap_backs_up_actual_current_release(v1: V1):
+    install = v1.e.tmp / "install"
+    source = install / "releases" / "1.3.32"
+    source.mkdir(parents=True)
+    try:
+        (install / "current").symlink_to(source, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks are unavailable")
+    (source / "VERSION").write_text("1.3.32\n")
+    (source / "release-manifest.yaml").write_text("version: 1.3.32\n")
+    (source / "docker-compose.v1.yml").write_text("services: {}\n")
+    (source / ".env.v1").write_text("POSTGRES_USER=neosecra\nPOSTGRES_DB=neosecra_assessment\nSOURCE_MARKER=old\n")
+
+    v1.make_encrypted()
+    config = v1.target / "neosecra-1.3.32-config.tar.gz.age"
+    members = _tar_members(_unwrap(config.read_bytes()))
+    assert b"SOURCE_MARKER=old" in members["env.v1"]
+    assert b"version: 1.3.32" in members["release-manifest.yaml"]
+    assert "--entrypoint python3 backend - --stream" in v1.e.calls()
 
 
 
