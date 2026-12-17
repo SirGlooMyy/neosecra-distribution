@@ -130,6 +130,13 @@ preserve_assessment_frontend_site() {
     local source_digest
     read -r source_digest _ < <(sha256sum -- "$source") || return 1
     if [[ "$baseline" == "$source_digest" ]]; then return 0; fi
+  else
+    # The unmodified, HTTP-only legacy default predates the baseline sidecar.
+    # Its exact committed bytes may be replaced by the signed TLS-enabled site;
+    # any different operator-managed configuration is still preserved.
+    local legacy_digest
+    read -r legacy_digest _ < <(sha256sum -- "$source") || return 1
+    if [[ "$legacy_digest" == a400aaacbe6156a7e1dc5b7a447289e6bd4ea52f7e6236563fef9d9812858c4e ]]; then return 0; fi
   fi
   if cmp -s -- "$source" "$target"; then return 0; fi
   cp -p -- "$source" "$target" || return 1

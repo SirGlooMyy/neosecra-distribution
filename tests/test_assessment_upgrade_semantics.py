@@ -377,6 +377,23 @@ def test_frontend_site_carry_rejects_unreadable_baseline(harness):
     assert new_site.read_text() == "signed site\n"
 
 
+def test_known_legacy_http_default_is_replaced_with_signed_tls_site(harness):
+    old_site = harness.tree / "config" / "nginx" / "security-health.conf"
+    old_site.parent.mkdir(parents=True)
+    old_site.write_text("legacy default\n")
+    target = harness.tmp / "target"
+    site = target / "config" / "nginx" / "security-health.conf"
+    site.parent.mkdir(parents=True)
+    site.write_text("signed TLS site\n")
+    digest = "a400aaacbe6156a7e1dc5b7a447289e6bd4ea52f7e6236563fef9d9812858c4e"
+    result = harness.run(
+        f'sha256sum() {{ printf "%s  %s\\n" "{digest}" "$2"; }}\n'
+        f'preserve_assessment_frontend_site "$V1_ROOT" "{posix(target)}"'
+    )
+    assert result.returncode == 0, result.stderr
+    assert site.read_text() == "signed TLS site\n"
+
+
 # --- upgrade-time authentication probe ------------------------------------------------------
 
 def test_assessment_probe_mounts_the_frontend_trust_certificate_read_only(harness):
