@@ -218,3 +218,61 @@ def test_final_transformed_manifest_policy_is_checked(tmp_path):
     assert result.returncode != 0 and 'trust_policy mismatch' in result.stderr
     assert p.snapshot() == before
     assert not (tmp_path / 'gate.log').exists()
+
+def _channel_with_release_notes(tmp_path, change=None):
+    import hashlib
+    from channel import build
+
+    registry = json.loads((ROOT / 'products/hotspot.json').read_text(encoding='utf-8'))
+    previous = {
+        'version': '0.3.173',
+        'archive': {'sha256': 'a' * 64, 'url': 'https://example.invalid/old.tar.gz',
+                    'signature_url': 'https://example.invalid/old.tar.gz.minisig'},
+        'release_notes': 'Historical release notes',
+    }
+    source = tmp_path / 'candidate.json'
+    source.write_text(json.dumps({'product': 'hotspot', 'channel': 'hotspot-candidate',
+        'current_version': '0.3.173', 'releases': [previous]}), encoding='utf-8')
+    archive = package(tmp_path / 'fixture.tar.gz', {'payload/example.txt': b'fixture'})
+    proof = {'schema_version': 1, 'version': '0.3.174',
+        'source_commit': 'b' * 40, 'package_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+        'migration_required': False, 'purpose': 'Astra corrections', 'impact': 'Archive search',
+        'admin_action': 'Verify storage status', 'release_notes': 'Verified archive search corrections'}
+    extras = {'migration_contract': {'migration_required': False, 'release_provenance': proof}}
+    if change == 'digest':
+        proof['package_sha256'] = 'c' * 64
+    elif change == 'version':
+        proof['version'] = '0.3.173'
+    elif change == 'migration':
+        proof['migration_required'] = True
+    elif change == 'missing_field':
+        del proof['admin_action']
+    elif change == 'conflict':
+        extras['release_notes'] = 'Misleading notes'
+    elif change == 'legacy':
+        del extras['migration_contract']['release_provenance']
+    extra = tmp_path / 'extra.json'
+    extra.write_text(json.dumps(extras), encoding='utf-8')
+    output = tmp_path / 'output.json'
+    build(registry, 'hotspot-candidate', '0.3.174', source, output, 'releases/hotspot/0.3.174',
+          str(archive), '', '', extra)
+    result = json.loads(output.read_text(encoding='utf-8'))
+    assert result['releases'][0] == previous
+    return result['releases'][1], proof
+
+
+def test_signed_catalog_includes_release_notes_for_older_clients(tmp_path):
+    release, proof = _channel_with_release_notes(tmp_path)
+    assert release['release_notes'] == proof['release_notes']
+    assert release['migration_contract']['release_provenance'] == proof
+
+
+@pytest.mark.parametrize('change', ['digest', 'version', 'migration', 'missing_field', 'conflict'])
+def test_signed_catalog_rejects_inconsistent_release_provenance(tmp_path, change):
+    with pytest.raises(ValueError, match='provenance|conflicting release notes'):
+        _channel_with_release_notes(tmp_path, change)
+
+
+def test_legacy_migration_metadata_does_not_synthesize_release_notes(tmp_path):
+    release, _ = _channel_with_release_notes(tmp_path, 'legacy')
+    assert 'release_notes' not in release

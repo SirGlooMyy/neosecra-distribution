@@ -2,6 +2,7 @@
 """Append a release while preserving all historical release JSON bytes."""
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,6 +62,35 @@ def metadata(path, relative):
     return {'url':BASE_URL+'/'+relative+'/'+path.name,'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
             'size_bytes':path.stat().st_size,'signature_url':BASE_URL+'/'+relative+'/'+path.name+'.minisig'}
 
+def apply_compatible_release_notes(release):
+    """Mirror release provenance for pre-provenance clients."""
+    contract = release.get('migration_contract')
+    if not isinstance(contract, dict) or 'release_provenance' not in contract:
+        return
+    proof = contract['release_provenance']
+    if not isinstance(proof, dict):
+        raise ValueError('invalid release provenance')
+    if (
+        type(proof.get('schema_version')) is not int
+        or proof['schema_version'] != 1
+        or proof.get('version') != release['version']
+        or not isinstance(proof.get('source_commit'), str)
+        or not re.fullmatch(r'[0-9a-f]{40}', proof['source_commit'])
+        or proof.get('package_sha256') != release['archive']['sha256']
+        or type(proof.get('migration_required')) is not bool
+        or proof['migration_required'] is not contract.get('migration_required')
+    ):
+        raise ValueError('release provenance does not match version, archive or migration contract')
+    for field in ('purpose', 'impact', 'admin_action', 'release_notes'):
+        value = proof.get(field)
+        if not isinstance(value, str) or not value.strip() or len(value) > 4000:
+            raise ValueError('invalid release provenance field: ' + field)
+    notes = proof['release_notes']
+    if 'release_notes' in release and release['release_notes'] != notes:
+        raise ValueError('conflicting release notes')
+    release['release_notes'] = notes
+
+
 def build(reg, channel, version, source, output, relative, archive, bundle, bootstrap, extra):
     if source.is_file():
         raw=source.read_bytes().decode('utf-8')
@@ -84,6 +114,7 @@ def build(reg, channel, version, source, output, relative, archive, bundle, boot
         additions=read_json(extra)
         if additions.keys() & release.keys(): raise ValueError('step cannot replace artifact metadata')
         release.update(additions)
+    apply_compatible_release_notes(release)
     updates={'current_version':version,'updated':now}
     if not source.is_file(): updates.update(reg['channel_defaults'])
     if reg.get('normalize_identity'):
