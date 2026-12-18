@@ -56,6 +56,31 @@ def test_transformed_archive_keeps_basename_checksum_and_signature(tmp_path):
     assert Path(str(final)+'.minisig').is_file()
     with tarfile.open(final) as stream: assert stream.extractfile('soc-1.0.1/release/bundle.lock') is not None
 
+
+def test_soc_signed_standalone_notes_bind_the_final_bundle_locked_archive(tmp_path):
+    p=Publisher(tmp_path,stub_gates=True)
+    archive,bundle,lock=soc_inputs(tmp_path)
+    prepared=tmp_path/'prepared'/archive.name
+    prepared.parent.mkdir()
+    # Bind provenance to the final canonical archive, not the pre-transform input.
+    import subprocess
+    subprocess.run([sys.executable,str(ROOT/'update-server/lib/bundle_lock.py'),
+                    '--registry',str(ROOT/'products/soc.json'),'--archive',str(archive),
+                    '--bundle',str(bundle),'--images-lock',str(lock),'--output',str(prepared)],check=True)
+    proof={'schema_version':1,'version':'1.0.1','source_commit':'b'*40,
+           'package_sha256':hashlib.sha256(prepared.read_bytes()).hexdigest(),
+           'migration_required':False,'purpose':'Güvenli yedekleme','impact':'Veri koruma',
+           'admin_action':'Yedeği doğrulayın.','release_notes':'Yedekleme hataları işlemi durdurur.'}
+    proof_path=tmp_path/'notes.json'
+    proof_path.write_text(json.dumps(proof),encoding='utf-8')
+    success(p.run(product='soc',channel='beta',archive=prepared,bundle=bundle,lock=lock,provenance=proof_path))
+    release=json.loads((p.www/'channels/soc-beta.json').read_text(encoding='utf-8'))['releases'][0]
+    assert release['archive']['sha256']==proof['package_sha256']
+    assert release['release_notes']==proof['release_notes']
+    assert release['release_provenance']==proof
+    assert not {'migration_contract','backup_required','migrations','rollback_supported'} & release.keys()
+    assert json.loads((p.root/'products/soc.json').read_text())['rollback_policy']=='backup-restore'
+
 @pytest.mark.parametrize('failure', [{'FAIL_SIGN':'channel'},{'FAIL_VERIFY':'channel'},{'FAIL_GATE':'1'},{'FAIL_TRANSFER':'1'}])
 def test_failed_publish_leaves_active_pairs_byte_identical(tmp_path,failure):
     p=Publisher(tmp_path,stub_gates=True);p.register_fixture();p.seed();before=p.snapshot()

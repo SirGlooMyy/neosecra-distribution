@@ -65,9 +65,18 @@ def metadata(path, relative):
 def apply_compatible_release_notes(release):
     """Mirror release provenance for pre-provenance clients."""
     contract = release.get('migration_contract')
-    if not isinstance(contract, dict) or 'release_provenance' not in contract:
+    if isinstance(contract, dict) and 'release_provenance' in contract:
+        if 'release_provenance' in release:
+            raise ValueError('conflicting release provenance')
+        proof = contract['release_provenance']
+        linked_migration = True
+    elif 'release_provenance' in release:
+        if contract is not None:
+            raise ValueError('standalone release provenance cannot replace a migration contract')
+        proof = release['release_provenance']
+        linked_migration = False
+    else:
         return
-    proof = contract['release_provenance']
     if not isinstance(proof, dict):
         raise ValueError('invalid release provenance')
     if (
@@ -78,7 +87,7 @@ def apply_compatible_release_notes(release):
         or not re.fullmatch(r'[0-9a-f]{40}', proof['source_commit'])
         or proof.get('package_sha256') != release['archive']['sha256']
         or type(proof.get('migration_required')) is not bool
-        or proof['migration_required'] is not contract.get('migration_required')
+        or (linked_migration and proof['migration_required'] is not contract.get('migration_required'))
     ):
         raise ValueError('release provenance does not match version, archive or migration contract')
     for field in ('purpose', 'impact', 'admin_action', 'release_notes'):

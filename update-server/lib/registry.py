@@ -200,7 +200,9 @@ def main():
     if command=='validate-channel':
         validate_channel(read_json(args[2]),reg,args[0]+'-'+args[1]); return
     if command=='plan':
-        _,channel,version,archive,bundle,lock,migration = args
+        _,channel,version,archive,bundle,lock,migration,*extra = args
+        if len(extra)>1: fail('invalid publisher plan arguments')
+        provenance = extra[0] if extra else ''
         if not CODE.fullmatch(channel) or channel not in reg['channels']: fail('channel is not registered for product')
         if not VERSION.fullmatch(version): fail('version must match numeric semver')
         # Validate required inputs before reading an archive or creating a stage.
@@ -208,6 +210,9 @@ def main():
             if require=='required' and not provided: fail('--'+label+' is required')
             if require=='none' and provided: fail('--'+label+' is not registered for product')
             if provided and (not Path(provided).is_file() or Path(provided).is_symlink()): fail('missing or unsafe --'+label)
+        if provenance:
+            if 'release-provenance' not in reg['steps']: fail('--release-provenance is not registered for product')
+            if not Path(provenance).is_file() or Path(provenance).is_symlink(): fail('missing or unsafe --release-provenance')
         if bundle:
             name=Path(bundle).name
             reserved={Path(archive).name,Path(archive).name+'.sha256',Path(archive).name+'.minisig','bootstrap.sh','bootstrap.sh.sha256','bootstrap.sh.minisig'}

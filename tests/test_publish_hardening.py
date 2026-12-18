@@ -1,4 +1,5 @@
 """Offline regression coverage for publisher templates and Hotspot VERSION."""
+import hashlib
 import shutil
 import json
 import subprocess
@@ -276,3 +277,49 @@ def test_signed_catalog_rejects_inconsistent_release_provenance(tmp_path, change
 def test_legacy_migration_metadata_does_not_synthesize_release_notes(tmp_path):
     release, _ = _channel_with_release_notes(tmp_path, 'legacy')
     assert 'release_notes' not in release
+
+
+def test_standalone_release_provenance_preserves_backup_policy(tmp_path):
+    from channel import apply_compatible_release_notes
+    proof = {'schema_version': 1, 'version': '1.0.17', 'source_commit': 'b' * 40,
+             'package_sha256': 'a' * 64, 'migration_required': False,
+             'purpose': 'Güvenli yedekleme', 'impact': 'Vaka kapanış güvenliği',
+             'admin_action': 'Yedeği doğrulayın.', 'release_notes': 'Yedekleme hataları işlemi durdurur.'}
+    release = {'version': '1.0.17', 'archive': {'sha256': 'a' * 64},
+               'backup_required': True, 'release_provenance': proof}
+    apply_compatible_release_notes(release)
+    assert release['release_notes'] == proof['release_notes']
+    assert release['backup_required'] is True
+    assert 'migration_contract' not in release and 'rollback_supported' not in release
+    release['migration_contract'] = {'migration_required': False}
+    with pytest.raises(ValueError, match='standalone release provenance'):
+        apply_compatible_release_notes(release)
+
+
+def test_publish_registered_standalone_provenance_without_migration_flags(tmp_path):
+    p = Publisher(tmp_path, stub_gates=True)
+    p.register_fixture()
+    registry_path = p.root / 'products/fixtureprod.json'
+    registry = json.loads(registry_path.read_text())
+    registry['steps'].append('release-provenance')
+    registry_path.write_text(json.dumps(registry), encoding='utf-8')
+    archive = package(tmp_path / 'fixture.tar.gz')
+    proof_path = tmp_path / 'provenance.json'
+    proof = {'schema_version': 1, 'version': '1.0.1', 'source_commit': 'b' * 40,
+             'package_sha256': hashlib.sha256(archive.read_bytes()).hexdigest(),
+             'migration_required': False, 'purpose': 'Güvenlik', 'impact': 'Yedekler korunur',
+             'admin_action': 'Yedeği doğrulayın.', 'release_notes': 'Güvenli geri yükleme.'}
+    proof_path.write_text(json.dumps(proof), encoding='utf-8')
+    result = p.run(archive=archive, provenance=proof_path)
+    assert result.returncode == 0, result.stderr
+    release = json.loads((p.www / 'channels/fixtureprod-stable.json').read_text(encoding='utf-8'))['releases'][0]
+    assert release['release_notes'] == proof['release_notes']
+    assert release['release_provenance'] == proof
+    assert not {'migration_contract', 'backup_required', 'migrations', 'rollback_supported'} & release.keys()
+    before = p.snapshot()
+    proof['version'] = '1.0.2'
+    proof['package_sha256'] = '0' * 64
+    proof_path.write_text(json.dumps(proof), encoding='utf-8')
+    failed = p.run(version='1.0.2', archive=archive, provenance=proof_path)
+    assert failed.returncode != 0 and 'release provenance' in failed.stderr
+    assert p.snapshot() == before

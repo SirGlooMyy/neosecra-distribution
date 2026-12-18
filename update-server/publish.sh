@@ -7,7 +7,7 @@ umask 077
 export PYTHONDONTWRITEBYTECODE=1
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-PRODUCT="" CHANNEL="" VERSION="" ARCHIVE="" BUNDLE="" IMAGES_LOCK="" MIGRATION_METADATA=""
+PRODUCT="" CHANNEL="" VERSION="" ARCHIVE="" BUNDLE="" IMAGES_LOCK="" MIGRATION_METADATA="" RELEASE_PROVENANCE=""
 KEY="${HOME}/.neosecra/update-signing.key"
 WWW="${SCRIPT_DIR}/www"
 RSYNC_TARGET="" DRY_RUN=0 STAGE="" PLAN="" LOCK="" SOURCE_CANDIDATE="" SOURCE_LOCK=""
@@ -16,6 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: publish.sh --product <code> --channel <channel> --version <semver> --archive <path>
   [--bundle <path>] [--images-lock <path>] [--migration-metadata <path>]
+  [--release-provenance <path>]
   [--key <path>] [--www <path>] [--rsync <user@host:/path>] [--dry-run]
 Inputs, trust policy, gate, bootstrap and steps are defined by products/<code>.json.
 MINISIGN_BIN selects the signer executable; UPDATE_SERVER_TARGETS adds rsync targets.
@@ -41,7 +42,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --help|-h) usage; exit 0 ;;
     --dry-run) DRY_RUN=1; shift; continue ;;
-    --product|--channel|--version|--archive|--bundle|--images-lock|--migration-metadata|--key|--www|--rsync)
+    --product|--channel|--version|--archive|--bundle|--images-lock|--migration-metadata|--release-provenance|--key|--www|--rsync)
       [[ $# -ge 2 && -n "$2" ]] || die "Option requires a value" ;;
     *) die "Unknown option" ;;
   esac
@@ -49,6 +50,7 @@ while [[ $# -gt 0 ]]; do
     --product) PRODUCT="$2" ;; --channel) CHANNEL="$2" ;; --version) VERSION="$2" ;;
     --archive) ARCHIVE="$2" ;; --bundle) BUNDLE="$2" ;; --images-lock) IMAGES_LOCK="$2" ;;
     --migration-metadata) MIGRATION_METADATA="$2" ;; --key) KEY="$2" ;;
+    --release-provenance) RELEASE_PROVENANCE="$2" ;;
     --www) WWW="$2" ;; --rsync) RSYNC_TARGET="$2" ;;
   esac
   shift 2
@@ -56,7 +58,7 @@ done
 [[ -n "$PRODUCT" && -n "$CHANNEL" && -n "$VERSION" && -n "$ARCHIVE" ]] || die "Required options: --product --channel --version --archive"
 command -v python3 >/dev/null 2>&1 || die "python3 is required"
 PLAN="$(mktemp "${TMPDIR:-/tmp}/publish-plan.XXXXXXXX")"
-python3 "${SCRIPT_DIR}/lib/registry.py" plan "$REPO_ROOT" "$PRODUCT" "$CHANNEL" "$VERSION" "$ARCHIVE" "$BUNDLE" "$IMAGES_LOCK" "$MIGRATION_METADATA" > "$PLAN"
+python3 "${SCRIPT_DIR}/lib/registry.py" plan "$REPO_ROOT" "$PRODUCT" "$CHANNEL" "$VERSION" "$ARCHIVE" "$BUNDLE" "$IMAGES_LOCK" "$MIGRATION_METADATA" "$RELEASE_PROVENANCE" > "$PLAN"
 mapfile -d '' -t SETTINGS < "$PLAN"
 BOOTSTRAP_SRC="${SETTINGS[0]}" GATE_SCRIPT="${SETTINGS[1]}" TRUST_POLICY="${SETTINGS[2]}" RELEASE_RELATIVE="${SETTINGS[3]}" RUN_GATE="${SETTINGS[4]}"
 REGISTRY_FILE="${REPO_ROOT}/products/${PRODUCT}.json"
@@ -141,6 +143,7 @@ if [[ -n "$BUNDLE" ]]; then
 fi
 if [[ -n "$IMAGES_LOCK" ]]; then cp -- "$IMAGES_LOCK" "$STAGE/images.lock"; IMAGES_LOCK="$STAGE/images.lock"; fi
 if [[ -n "$MIGRATION_METADATA" ]]; then cp -- "$MIGRATION_METADATA" "$STAGE/migration.json"; MIGRATION_METADATA="$STAGE/migration.json"; fi
+if [[ -n "$RELEASE_PROVENANCE" ]]; then cp -- "$RELEASE_PROVENANCE" "$STAGE/release-provenance.json"; RELEASE_PROVENANCE="$STAGE/release-provenance.json"; fi
 RELEASE_EXTRA="$STAGE/release-extra.json"
 python3 "${SCRIPT_DIR}/lib/archive.py" "$REGISTRY_FILE" "$ARCHIVE" "$BUNDLE"
 IFS=',' read -ra STEPS <<< "${SETTINGS[5]}"
@@ -183,7 +186,7 @@ if [[ "$RUN_GATE" -eq 1 ]]; then
     esac
   done
   GATE_FILES=("$ARCHIVE" "$CHANNEL_CANDIDATE")
-  for file in "$BUNDLE" "$BOOTSTRAP" "$IMAGES_LOCK" "$MIGRATION_METADATA"; do [[ -z "$file" ]] || GATE_FILES+=("$file"); done
+  for file in "$BUNDLE" "$BOOTSTRAP" "$IMAGES_LOCK" "$MIGRATION_METADATA" "$RELEASE_PROVENANCE"; do [[ -z "$file" ]] || GATE_FILES+=("$file"); done
   before="$(sha256sum "${GATE_FILES[@]}")"
   bash "$REPO_ROOT/$GATE_SCRIPT" "${GATE_ARGS[@]}" || die "Registered pre-release gate failed"
   [[ "$(sha256sum "${GATE_FILES[@]}")" == "$before" ]] || die "Gate modified the final release inputs"

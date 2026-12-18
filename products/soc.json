@@ -53,7 +53,8 @@
   "rollback_policy": "backup-restore",
   "release_layout": "product-version",
   "steps": [
-    "bundle-lock"
+    "bundle-lock",
+    "release-provenance"
   ],
   "channel_defaults": {
     "edition": "standard",

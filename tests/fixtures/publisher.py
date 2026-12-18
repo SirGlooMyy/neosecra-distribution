@@ -74,10 +74,10 @@ class Publisher:
         env=dict(self.env,**extra_env)
         return subprocess.run([str(BASH),'-c','export PATH="$1:$PATH"; shift; exec bash "$@"','fixture',posix(self.bin),*map(str,args)],cwd=self.root,env=env,capture_output=True,text=True,timeout=90)
 
-    def run(self,product='fixtureprod',channel='stable',version='1.0.1',archive=None,bundle=None,lock=None,migration=None,dry=False,remote=False,**env):
+    def run(self,product='fixtureprod',channel='stable',version='1.0.1',archive=None,bundle=None,lock=None,migration=None,provenance=None,dry=False,remote=False,**env):
         archive=archive or package(self.tmp/(product+'-'+version+'.tar.gz'))
         args=[posix(self.root/'update-server/publish.sh'),'--product',product,'--channel',channel,'--version',version,'--archive',posix(archive),'--key',posix(self.key),'--www',posix(self.www)]
-        for flag,value in (('--bundle',bundle),('--images-lock',lock),('--migration-metadata',migration)):
+        for flag,value in (('--bundle',bundle),('--images-lock',lock),('--migration-metadata',migration),('--release-provenance',provenance)):
             if value: args.extend([flag,posix(value)])
         if dry: args.append('--dry-run')
         if remote: args.extend(['--rsync','fixture@host:/srv/update'])
